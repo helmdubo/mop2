@@ -1,0 +1,43 @@
+#!/bin/sh
+# Перед отправкой на сервер:
+#   - в main напрямую не отправляем: изменения попадают туда только слиянием pull request на GitHub;
+#   - историю веток не переписываем: удалённый коммит должен быть предком отправляемого.
+# Git передаёт на вход строки: <локальная ссылка> <локальный sha> <удалённая ссылка> <удалённый sha>.
+
+is_zero() {
+  case "$1" in
+    *[!0]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$remote_ref" ] && continue
+
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: отправка в main запрещена. Отправьте свою ветку (feature/<имя>) и откройте pull request на GitHub; в main изменения попадают только его слиянием." >&2
+    status=1
+    continue
+  fi
+
+  # Удаление ветки на сервере (кроме main) и новая ветка — без проверки истории.
+  if is_zero "$local_sha" || is_zero "$remote_sha"; then
+    continue
+  fi
+
+  if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    echo "pre-push: на сервере в $remote_ref есть коммиты, которых нет у вас. Выполните git fetch, влейте их в свою ветку (git merge) и отправьте снова. Перезаписывать историю нельзя." >&2
+    status=1
+    continue
+  fi
+
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    echo "pre-push: отправка в $remote_ref перезаписала бы историю (коммиты на сервере пропали бы). Это запрещено. Влейте изменения с сервера (git fetch и git merge) и отправьте обычным git push." >&2
+    status=1
+    continue
+  fi
+done
+
+exit $status

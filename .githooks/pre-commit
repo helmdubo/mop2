@@ -1,0 +1,12 @@
+#!/bin/sh
+# Перед коммитом: правила репозитория (ключи, data/, имена и неизменность миграций).
+# Включается через `npm install` (скрипт prepare: git config core.hooksPath .githooks).
+
+hooks_dir=$(dirname "$0")
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: не найден Node.js, правила репозитория не проверены. Установите Node 22 и повторите коммит." >&2
+  exit 1
+fi
+
+exec node "$hooks_dir/../tools/checks/repo-rules.mjs"
