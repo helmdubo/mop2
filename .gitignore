@@ -1,0 +1,30 @@
+# Ключи и локальные настройки. Образец без значений — .env.example
+.env
+.env.local
+.env.*.local
+.env.production
+
+# Выгрузки с настоящими данными студии (Kaiten и другие). В репозиторий не попадают никогда
+data/
+
+# Зависимости и сборка
+node_modules/
+dist/
+build/
+.next/
+coverage/
+*.log
+
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/
+
+# Claude Code: личные настройки и рабочие копии
+.claude/settings.local.json
+.claude/worktrees/
+
+# Система и редакторы
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
