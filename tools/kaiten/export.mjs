@@ -35,7 +35,7 @@ async function get(route, params = {}) {
       continue;
     }
     const text = await response.text();
-    let body = null;
+    let body;
     try {
       body = JSON.parse(text);
     } catch {

@@ -12,7 +12,7 @@ import path from 'node:path';
 const MIGRATIONS = 'supabase/migrations/';
 
 function block(message) {
-  process.stderr.write(`Запрещено правилами проекта (см. CLAUDE.md): ${message}\n`);
+  process.stderr.write(`Запрещено правилами проекта (см. AGENTS.md): ${message}\n`);
   process.exit(2);
 }
 

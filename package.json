@@ -1,0 +1,21 @@
+{
+  "name": "mop2",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "npm run repo-rules && npm run lint && npm test",
+    "prepare": "node tools/setup/git-hooks.mjs",
+    "repo-rules": "node tools/checks/repo-rules.mjs",
+    "lint": "eslint .",
+    "test": "node --test \"tools/**/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "globals": "17.13.0",
+    "supabase": "3.4.0"
+  }
+}

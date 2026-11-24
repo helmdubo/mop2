@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Быстрые проверки (npm run check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout с полной историей (правилу про миграции нужна origin/main)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # На main база origin/main совпадает с HEAD, поэтому сравниваем с коммитом до отправки.
+      # На других ветках и при ручном запуске значение пустое: база ищется как обычно.
+      - run: npm run check
+        env:
+          REPO_RULES_BASE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before || '' }}
+
+  db:
+    name: Тесты базы (миграции с нуля + pgTAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      # Supabase CLI берётся из package-lock.json — той же версии, что у разработчиков.
+      - run: npm ci
+
+      - name: Поднять локальную базу и применить все миграции с нуля
+        run: npx supabase db start
+
+      # Проверяем, что дымовой тест действительно нашёлся и запустился: пустой прогон не должен
+      # сойти за успешный.
+      - name: Тесты базы (supabase/tests)
+        shell: bash
+        run: |
+          npx supabase test db 2>&1 | tee test-db.log
+          if ! grep -q '000_smoke' test-db.log; then
+            echo "Дымовой тест supabase/tests/000_smoke.test.sql не запустился: проверьте, какие файлы находит supabase test db." >&2
+            exit 1
+          fi
+
+      - name: Остановить локальную базу
+        if: always()
+        run: npx supabase stop --no-backup
