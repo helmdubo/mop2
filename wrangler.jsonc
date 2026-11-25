@@ -1,0 +1,11 @@
+// Тестовый веб MOP на Cloudflare Workers: только статические файлы, без серверного кода.
+// Сборку и выкладку из ветки main делает Cloudflare Workers Builds (настройка — docs/setup/step1-founder.md).
+// Имя Worker в панели Cloudflare должно совпадать с полем name.
+{
+  "name": "mop-test",
+  "compatibility_date": "2026-11-26",
+  "assets": {
+    "directory": "./web/dist",
+    "not_found_handling": "single-page-application"
+  }
+}
