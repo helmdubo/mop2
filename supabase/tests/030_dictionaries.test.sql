@@ -61,7 +61,7 @@ select is(
   array['delivery'], 'оплачиваемые клиентом — только типы вида Delivery');
 select is(
   (select array_agg(name order by name) from public.card_type where work_class = 'project_overhead'),
-  array['CDK/Editor', 'Адаптация', 'Внутренний фидбэк', 'Дейли', 'Ретро', 'Ревью'],
+  array['CDK/Editor', 'Адаптация', 'Внутренний фидбэк', 'Дейли', 'Ревью', 'Ретро'],
   'накладные проекта по схеме Founder');
 select is(
   (select array_agg(name order by name) from public.card_type where work_class = 'internal'),
