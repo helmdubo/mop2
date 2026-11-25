@@ -123,6 +123,8 @@ revoke all on function public.whoami() from public, anon;
 grant execute on function public.whoami() to authenticated;
 
 -- Состояние роли человека на его сегодняшнюю дату: active, ended или future.
+-- У бывшего сотрудника (status = 'former') все роли считаются закончившимися: прав у него нет,
+-- даже если дата окончания роли не проставлена.
 -- Вычисляемое поле для API: /role_assignment?select=*,state
 create function public.state(ra public.role_assignment)
 returns text
@@ -132,6 +134,7 @@ security invoker
 set search_path = ''
 as $$
   select case
+    when p.status <> 'employee' then 'ended'
     when ra.valid_from > (now() at time zone p.timezone)::date then 'future'
     when ra.valid_to is not null and ra.valid_to < (now() at time zone p.timezone)::date then 'ended'
     else 'active'

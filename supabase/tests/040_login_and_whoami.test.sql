@@ -3,7 +3,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(22);
+select plan(23);
 
 create schema t;
 grant usage on schema t to authenticated;
@@ -32,6 +32,9 @@ insert into public.person (id, display_name, country_code, timezone) values
   ('b4000000-0000-4000-8000-000000000005', 'Вход Только пароль', 'RU', 'Europe/Moscow'),
   ('b4000000-0000-4000-8000-000000000006', 'Вход Founder', 'RU', 'Europe/Moscow'),
   ('b4000000-0000-4000-8000-000000000007', 'Вход Занятый', 'RU', 'Europe/Moscow');
+
+insert into public.person (id, display_name, status, country_code, timezone) values
+  ('b4000000-0000-4000-8000-000000000008', 'Вход Бывший', 'former', 'RU', 'Europe/Moscow');
 
 -- Founder вписал почты; учётные записи входа ещё не привязаны (кроме Founder и «занятого»).
 insert into auth.users (id, email) values
@@ -83,7 +86,8 @@ insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from
   ('d4000000-0000-4000-8000-000000000005', 'b4000000-0000-4000-8000-000000000005', 'pm', null, '2026-01-01', null),
   ('d4000000-0000-4000-8000-000000000006', 'b4000000-0000-4000-8000-000000000006', 'founder', null, '2026-01-01', null),
   ('d4000000-0000-4000-8000-000000000007', 'b4000000-0000-4000-8000-000000000006', 'pm', null, '2025-01-01', '2025-12-31'),
-  ('d4000000-0000-4000-8000-000000000008', 'b4000000-0000-4000-8000-000000000006', 'team_lead', null, '2099-01-01', null);
+  ('d4000000-0000-4000-8000-000000000008', 'b4000000-0000-4000-8000-000000000006', 'team_lead', null, '2099-01-01', null),
+  ('d4000000-0000-4000-8000-000000000009', 'b4000000-0000-4000-8000-000000000008', 'pm', null, '2026-01-01', null);
 
 -- ---------------------------------------------------------------------------------------------
 -- Привязка входа через Google
@@ -134,6 +138,9 @@ select is(
   (select array_agg(public.state(ra) order by ra.id) from public.role_assignment ra
    where ra.person_id = 'b4000000-0000-4000-8000-000000000006'),
   array['active', 'ended', 'future'], 'у каждой роли видно состояние: действует, закончилась, начнётся');
+select is(
+  (select public.state(ra) from public.role_assignment ra where ra.id = 'd4000000-0000-4000-8000-000000000009'),
+  'ended', 'незакрытая роль бывшего сотрудника показывается закончившейся');
 reset role;
 
 select t.login('a4000000-0000-4000-8000-000000000002');
