@@ -25,15 +25,16 @@ create table public.role (
   name_ru text not null,
   is_cell_role boolean not null default false,   -- роль внутри ячейки: требует cell_id
   bot_allowed boolean not null default false,    -- действует ли роль в запросах через бота Discord
+  web_allowed boolean not null default true,     -- работает ли роль в вебе (художник — только в Discord)
   position integer not null
 );
 
-insert into public.role (key, name_ru, is_cell_role, bot_allowed, position) values
-  ('artist',    'Художник',  true,  true,  10),
-  ('cell_lead', 'Cell Lead', true,  true,  20),
-  ('team_lead', 'Team Lead', false, false, 30),
-  ('pm',        'PM',        false, false, 40),
-  ('founder',   'Founder',   false, false, 50);
+insert into public.role (key, name_ru, is_cell_role, bot_allowed, web_allowed, position) values
+  ('artist',    'Художник',  true,  true,  false, 10),
+  ('cell_lead', 'Cell Lead', true,  true,  true,  20),
+  ('team_lead', 'Team Lead', false, false, true,  30),
+  ('pm',        'PM',        false, false, true,  40),
+  ('founder',   'Founder',   false, false, true,  50);
 
 -- Действия, которые Founder включает и выключает для ролей галочками.
 -- Видимость, деньги и управление людьми и правами сюда не входят: они зашиты.
