@@ -144,6 +144,20 @@ export function browserToday(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+// Сегодняшняя дата 'ГГГГ-ММ-ДД' в часовом поясе человека: по ней база решает, действует ли роль.
+// Только значение по умолчанию для поля даты; без пояса — по часам браузера.
+export function todayIn(timeZone: string | undefined): string {
+  if (!timeZone) return browserToday();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 // Срок роли: «с 01.12.2026 по 31.12.2026» или «с 01.12.2026, бессрочно».
 // valid_to — последний день действия включительно.
 export function formatPeriod(validFrom: string, validTo: string | null): string {

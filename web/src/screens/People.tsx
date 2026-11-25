@@ -18,7 +18,7 @@ import {
 } from '../api';
 import { errorText } from '../errors';
 import { navigate, useAction, useLoad } from '../hooks';
-import { ASSIGNMENT_STATE_LABEL, PERSON_STATUS_LABEL, browserToday, formatDate } from '../labels';
+import { ASSIGNMENT_STATE_LABEL, PERSON_STATUS_LABEL, formatDate, todayIn } from '../labels';
 import type { Person, PersonStatus, RoleAssignment, StaffMe } from '../types';
 import { ErrorText, LoadState, Loading } from '../ui';
 
@@ -581,7 +581,9 @@ function AssignRoleForm({
   const action = useAction();
   const [roleKey, setRoleKey] = useState('');
   const [cellId, setCellId] = useState('');
-  const [validFrom, setValidFrom] = useState(browserToday);
+  const [validFrom, setValidFrom] = useState(() =>
+    todayIn(data.persons.find((item) => item.id === personId)?.timezone),
+  );
   const [validTo, setValidTo] = useState('');
   const [note, setNote] = useState('');
   const role = data.roles.find((item) => item.key === roleKey);
@@ -755,7 +757,10 @@ function AssignmentsTable({
                           disabled={action.busy}
                           onClick={() => {
                             action.clear();
-                            setClosing({ id: assignment.id, date: browserToday() });
+                            setClosing({
+                              id: assignment.id,
+                              date: todayIn(data.persons.find((item) => item.id === assignment.person_id)?.timezone),
+                            });
                           }}
                         >
                           Закрыть роль

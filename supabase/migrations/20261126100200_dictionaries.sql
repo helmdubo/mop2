@@ -239,7 +239,9 @@ revoke all on public.project, public.lane, public.status, public.card_type, publ
   public.pipeline_stage
   from anon, authenticated;
 
-grant select, insert, update on public.project, public.lane to authenticated;
+grant select, insert on public.project, public.lane to authenticated;
+grant update (name, kind, is_archived) on public.project to authenticated;
+grant update (name, position, is_archived) on public.lane to authenticated;
 grant select, insert on public.status to authenticated;
 grant update (name, position, is_archived) on public.status to authenticated;
 grant select, insert on public.card_type to authenticated;

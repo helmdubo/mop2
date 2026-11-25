@@ -3,7 +3,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(23);
+select plan(24);
 
 create schema t;
 grant usage on schema t to authenticated;
@@ -36,6 +36,9 @@ insert into public.person (id, display_name, country_code, timezone) values
 insert into public.person (id, display_name, status, country_code, timezone) values
   ('b4000000-0000-4000-8000-000000000008', 'Вход Бывший', 'former', 'RU', 'Europe/Moscow');
 
+insert into public.person (id, display_name, country_code, timezone) values
+  ('b4000000-0000-4000-8000-000000000009', 'Вход Google с паролем', 'RU', 'Europe/Moscow');
+
 -- Founder вписал почты; учётные записи входа ещё не привязаны (кроме Founder и «занятого»).
 insert into auth.users (id, email) values
   ('a4000000-0000-4000-8000-000000000001', 'lead.google@t.example'),
@@ -49,6 +52,10 @@ insert into auth.users (id, email) values
   ('a4000000-0000-4000-8000-000000000009', 'bot@t.example'),
   ('a4000000-0000-4000-8000-000000000010', 'stranger@t.example');
 
+-- Учётная запись, у которой остался пароль, хотя способ входа по почте от неё отвязан.
+insert into auth.users (id, email, encrypted_password) values
+  ('a4000000-0000-4000-8000-000000000011', 'gpass@t.example', '$2a$10$abcdefghijklmnopqrstuv');
+
 insert into public.person_contact (person_id, email, discord_user_id, user_id) values
   ('b4000000-0000-4000-8000-000000000001', 'Lead.Google@t.example', null, null),
   ('b4000000-0000-4000-8000-000000000002', 'artist@t.example', '400000000000000002', 'a4000000-0000-4000-8000-000000000002'),
@@ -56,7 +63,8 @@ insert into public.person_contact (person_id, email, discord_user_id, user_id) v
   ('b4000000-0000-4000-8000-000000000004', 'mixed@t.example', null, null),
   ('b4000000-0000-4000-8000-000000000005', 'password@t.example', null, null),
   ('b4000000-0000-4000-8000-000000000006', 'founder@t.example', '400000000000000006', 'a4000000-0000-4000-8000-000000000006'),
-  ('b4000000-0000-4000-8000-000000000007', 'taken@t.example', null, 'a4000000-0000-4000-8000-000000000007');
+  ('b4000000-0000-4000-8000-000000000007', 'taken@t.example', null, 'a4000000-0000-4000-8000-000000000007'),
+  ('b4000000-0000-4000-8000-000000000009', 'gpass@t.example', null, null);
 
 insert into auth.identities (provider_id, user_id, identity_data, provider) values
   ('g-001', 'a4000000-0000-4000-8000-000000000001',
@@ -72,7 +80,9 @@ insert into auth.identities (provider_id, user_id, identity_data, provider) valu
   ('g-008', 'a4000000-0000-4000-8000-000000000008',
     '{"email": "taken@t.example", "email_verified": true}', 'google'),
   ('g-010', 'a4000000-0000-4000-8000-000000000010',
-    '{"email": "stranger@t.example", "email_verified": true}', 'google');
+    '{"email": "stranger@t.example", "email_verified": true}', 'google'),
+  ('g-011', 'a4000000-0000-4000-8000-000000000011',
+    '{"email": "gpass@t.example", "email_verified": true}', 'google');
 
 insert into public.bot_account (user_id, name) values ('a4000000-0000-4000-8000-000000000009', 'Вход бот');
 
@@ -107,6 +117,11 @@ reset role;
 select t.login('a4000000-0000-4000-8000-000000000004');
 select is((public.whoami() -> 'person'), 'null'::jsonb,
   'учётная запись с паролем и Google вместе не привязывается (защита от входа под чужой почтой)');
+reset role;
+
+select t.login('a4000000-0000-4000-8000-000000000011');
+select is((public.whoami() -> 'person'), 'null'::jsonb,
+  'учётная запись с паролем не привязывается, даже если вход по почте от неё отвязан');
 reset role;
 
 select t.login('a4000000-0000-4000-8000-000000000005');

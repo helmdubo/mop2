@@ -1007,9 +1007,10 @@ create trigger person_contact_reset_login
 before update of email on public.person_contact
 for each row execute function private.reset_login_on_email_change();
 
--- В MOP всегда остаётся хотя бы один действующий бессрочный Founder: иначе некому управлять
--- людьми и правами, а руками базу не чинят. Проверка срабатывает, когда меняется или удаляется
--- роль Founder или меняется статус человека, у которого эта роль есть.
+-- В MOP всегда остаётся хотя бы один действующий бессрочный Founder, который может войти
+-- (к нему привязана учётная запись входа): иначе некому управлять людьми и правами, а руками
+-- базу не чинят. Проверка срабатывает, когда меняется или удаляется роль Founder, меняется статус
+-- человека или отвязывается вход (например, Founder сменил себе почту с опечаткой).
 create function private.check_founder_remains()
 returns trigger
 language plpgsql
@@ -1021,12 +1022,14 @@ begin
     select 1
     from public.role_assignment ra
     join public.person p on p.id = ra.person_id
+    join public.person_contact pc on pc.person_id = p.id
     where ra.role_key = 'founder'
       and ra.valid_to is null
       and p.status = 'employee'
       and ra.valid_from <= (now() at time zone p.timezone)::date
+      and pc.user_id is not null
   ) then
-    raise exception 'Нельзя оставить MOP без действующего Founder: сначала назначьте роль Founder другому человеку'
+    raise exception 'Нельзя оставить MOP без действующего Founder, который может войти: сначала назначьте роль Founder другому человеку с привязанным входом'
       using errcode = '23514';
   end if;
   return null;
@@ -1045,6 +1048,13 @@ after update of status, timezone on public.person
 deferrable initially deferred
 for each row
 when (old.status = 'employee')
+execute function private.check_founder_remains();
+
+create constraint trigger person_contact_founder_remains
+after update or delete on public.person_contact
+deferrable initially deferred
+for each row
+when (old.user_id is not null)
 execute function private.check_founder_remains();
 
 -- ---------------------------------------------------------------------------------------------
@@ -1084,18 +1094,21 @@ create policy role_permission_update on public.role_permission for update to aut
   using ((select private.is_founder())) with check ((select private.is_founder()));
 
 -- Люди: видят все с ролью; заводит и меняет Founder; удалять нельзя никому.
-grant select, insert, update on public.person to authenticated;
+grant select, insert on public.person to authenticated;
+grant update (display_name, status, country_code, timezone) on public.person to authenticated;
 create policy person_select on public.person for select to authenticated using ((select private.is_staff()));
 create policy person_insert on public.person for insert to authenticated with check ((select private.is_founder()));
 create policy person_update on public.person for update to authenticated
   using ((select private.is_founder())) with check ((select private.is_founder()));
 
--- Контакты: Founder и сам человек видят; Founder вписывает почту и Discord. user_id через API не меняется.
+-- Контакты: Founder и сам человек видят. Сам — только пока у него есть действующая роль, а через бота —
+-- только с ролью, которая работает через бота. Founder вписывает почту и Discord. user_id через API не меняется.
 grant select on public.person_contact to authenticated;
 grant insert (person_id, email, discord_user_id) on public.person_contact to authenticated;
 grant update (email, discord_user_id) on public.person_contact to authenticated;
 create policy person_contact_select on public.person_contact for select to authenticated
-  using ((select private.is_founder()) or person_id = (select private.current_person_id()));
+  using ((select private.is_founder())
+    or (person_id = (select private.current_person_id()) and (select private.is_staff())));
 create policy person_contact_insert on public.person_contact for insert to authenticated
   with check ((select private.is_founder()));
 create policy person_contact_update on public.person_contact for update to authenticated
@@ -1109,7 +1122,8 @@ create policy bot_account_insert on public.bot_account for insert to authenticat
 create policy bot_account_delete on public.bot_account for delete to authenticated using ((select private.is_founder()));
 
 -- Ячейки: видят все с ролью, меняет Founder, не удаляются (только в архив).
-grant select, insert, update on public.cell to authenticated;
+grant select, insert on public.cell to authenticated;
+grant update (name, is_archived) on public.cell to authenticated;
 create policy cell_select on public.cell for select to authenticated using ((select private.is_staff()));
 create policy cell_insert on public.cell for insert to authenticated with check ((select private.is_founder()));
 create policy cell_update on public.cell for update to authenticated
@@ -1117,7 +1131,10 @@ create policy cell_update on public.cell for update to authenticated
 
 -- Роли людей: видят все с ролью; назначает и меняет Founder. Удалить можно только роль,
 -- которая ещё не началась; начавшуюся закрывают датой окончания, история остаётся.
-grant select, insert, update, delete on public.role_assignment to authenticated;
+-- У назначенной роли меняются только дата окончания и заметка: человека, роль, ячейку и начало
+-- не переписать (иначе можно сдвинуть начало в будущее и удалить прошлую роль).
+grant select, insert, delete on public.role_assignment to authenticated;
+grant update (valid_to, note) on public.role_assignment to authenticated;
 create policy role_assignment_select on public.role_assignment for select to authenticated
   using ((select private.is_staff()));
 create policy role_assignment_insert on public.role_assignment for insert to authenticated

@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(43);
+select plan(50);
 
 -- Вход под учётной записью: как это делает API (утверждения JWT и заголовки запроса).
 create schema t;
@@ -158,14 +158,17 @@ reset role;
 
 select t.login('a0000000-0000-4000-8000-000000000005');
 select is((select count(*)::int from public.person), 0, 'роль закончилась вчера — доступа нет');
+select is((select count(*)::int from public.person_contact), 0, '… и свои контакты тоже не видны');
 reset role;
 
 select t.login('a0000000-0000-4000-8000-000000000006');
 select is((select count(*)::int from public.person), 0, 'роль начнётся завтра — доступа ещё нет');
+select is((select count(*)::int from public.person_contact), 0, '… и свои контакты ещё не видны');
 reset role;
 
 select t.login('a0000000-0000-4000-8000-000000000007');
 select is((select count(*)::int from public.person), 0, 'бывший сотрудник без доступа, даже с незакрытой ролью');
+select is((select count(*)::int from public.person_contact), 0, '… и свои контакты бывшему сотруднику не видны');
 reset role;
 
 select t.login('a0000000-0000-4000-8000-000000000010');
@@ -211,6 +214,16 @@ select throws_ok(
   $$update public.person_contact set user_id = 'a0000000-0000-4000-8000-000000000004'
     where person_id = 'b0000000-0000-4000-8000-000000000003'$$,
   '42501', null, 'привязку входа нельзя поменять через API, даже Founder');
+select throws_ok(
+  $$update public.role_assignment set valid_from = '2099-01-01' where id = 'd0000000-0000-4000-8000-000000000003'$$,
+  '42501', null, 'начало назначенной роли не переписать: иначе её можно сдвинуть в будущее и удалить');
+select throws_ok(
+  $$update public.role_assignment set person_id = 'b0000000-0000-4000-8000-000000000002'
+    where id = 'd0000000-0000-4000-8000-000000000003'$$,
+  '42501', null, 'роль не переписать на другого человека: только закрыть датой и назначить новую');
+select throws_ok(
+  $$update public.person set created_at = now() where id = 'b0000000-0000-4000-8000-000000000003'$$,
+  '42501', null, 'у человека меняются только имя, статус, страна и пояс');
 select lives_ok(
   $$update public.role_permission set enabled = true
     where role_key = 'cell_lead' and permission_key = 'manage_projects'$$,
@@ -252,10 +265,22 @@ select throws_ok(
     values ('b0000000-0000-4000-8000-000000000002', 'artist', '2027-01-01')$$,
   '23514', null, 'художник всегда в ячейке');
 
+-- Второй Founder без привязанного входа: войти он не может, поэтому не считается.
+insert into public.person (id, display_name, country_code, timezone) values
+  ('b0000000-0000-4000-8000-000000000021', 'Тест Founder без входа', 'RU', 'Europe/Moscow');
+insert into public.person_contact (person_id, email) values
+  ('b0000000-0000-4000-8000-000000000021', 'founder2@t.example');
+insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from, valid_to) values
+  ('d0000000-0000-4000-8000-000000000021', 'b0000000-0000-4000-8000-000000000021', 'founder', null, '2026-01-01', null);
+
 set constraints all immediate;
 select throws_ok(
   $$update public.role_assignment set valid_to = '2026-12-31' where id = 'd0000000-0000-4000-8000-000000000001'$$,
-  '23514', null, 'нельзя закрыть роль последнего действующего Founder');
+  '23514', null, 'нельзя закрыть роль последнего Founder, который может войти (Founder без входа не в счёт)');
+select throws_ok(
+  $$update public.person_contact set email = 'founder-typo@t.example'
+    where person_id = 'b0000000-0000-4000-8000-000000000001'$$,
+  '23514', null, 'последний Founder не может сменить себе почту: вход отвяжется, и войти будет некому');
 select throws_ok(
   $$update public.person set status = 'former' where id = 'b0000000-0000-4000-8000-000000000001'$$,
   '23514', null, 'нельзя уволить последнего действующего Founder');
@@ -277,9 +302,8 @@ reset role;
 
 select t.login('a0000000-0000-4000-8000-000000000009', '100000000000000001');
 select ok(not private.is_founder(), 'через бота права Founder не действуют никогда');
-select is((select count(*)::int from public.person_contact
-            where person_id <> 'b0000000-0000-4000-8000-000000000001'), 0,
-  'Founder через бота не видит чужих контактов');
+select is((select count(*)::int from public.person_contact), 0,
+  'Founder через бота не видит контактов: ни чужих, ни своих');
 reset role;
 
 select t.login('a0000000-0000-4000-8000-000000000009');

@@ -4,8 +4,8 @@
 -- Founder вписывает человеку почту Google; при первом входе с этой почтой учётная запись входа
 -- привязывается к человеку. Привязка идёт только для учётной записи, у которой единственный способ
 -- входа — Google, а почта подтверждена самим Google. Учётная запись с паролем (или с паролем и
--- Google вместе) не привязывается никогда: иначе можно заранее завести пароль на чужую почту и
--- войти под чужим человеком. Тестовые учётные записи привязывает загрузка тестовых данных.
+-- Google вместе) не привязывается никогда, как и учётная запись, у которой задан пароль: иначе можно
+-- заранее завести пароль на чужую почту и войти под чужим человеком. Тестовые учётные записи привязывает загрузка тестовых данных.
 create function private.link_google_login()
 returns void
 language plpgsql
@@ -23,6 +23,10 @@ begin
     return;
   end if;
   if exists (select 1 from auth.identities i where i.user_id = v_uid and i.provider <> 'google') then
+    return;
+  end if;
+  -- Пароль у учётной записи мог остаться, даже если способ входа по почте от неё отвязали.
+  if exists (select 1 from auth.users u where u.id = v_uid and coalesce(u.encrypted_password, '') <> '') then
     return;
   end if;
   if (select count(*) from auth.identities i where i.user_id = v_uid and i.provider = 'google') <> 1 then

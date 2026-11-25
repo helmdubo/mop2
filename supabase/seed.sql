@@ -1,7 +1,8 @@
 -- Выдуманные данные для тестовой базы mop-test и для локальной базы разработки.
 -- Настоящих имён, почт, проектов и клиентов здесь нет и быть не должно.
 --
--- Файл можно запускать повторно: строки с теми же id обновляются, а не дублируются.
+-- Файл можно запускать повторно: он только добавляет недостающие строки. Строки, которые уже
+-- есть, не меняет: правки, сделанные при приёмке (закрытые роли, новые имена), остаются как есть.
 -- В mop-test его загружает задача GitHub «Тестовые данные mop-test» (.github/workflows/seed-test.yml)
 -- после того, как интеграция Supabase применила миграции. Справочники (статусы, типы карточек,
 -- пайплайны) приходят миграциями, здесь их нет.
@@ -20,7 +21,7 @@ begin;
 insert into public.cell (id, name) values
   ('20000000-0000-4000-8000-000000000001', 'Север'),
   ('20000000-0000-4000-8000-000000000002', 'Юг')
-on conflict (id) do update set name = excluded.name;
+on conflict (id) do nothing;
 
 -- Люди
 insert into public.person (id, display_name, status, country_code, timezone) values
@@ -34,11 +35,7 @@ insert into public.person (id, display_name, status, country_code, timezone) val
   ('10000000-0000-4000-8000-000000000008', 'Вера Полынь',     'employee', 'RU', 'Asia/Novosibirsk'),
   ('10000000-0000-4000-8000-000000000009', 'Глеб Сотов',      'employee', 'RU', 'Europe/Moscow'),
   ('10000000-0000-4000-8000-000000000010', 'Дана Миро',       'former',   'RS', 'Europe/Belgrade')
-on conflict (id) do update set
-  display_name = excluded.display_name,
-  status = excluded.status,
-  country_code = excluded.country_code,
-  timezone = excluded.timezone;
+on conflict (id) do nothing;
 
 -- Контакты (выдуманные почты в зарезервированном домене .example и выдуманные Discord).
 -- Привязку входа (user_id) этот файл не трогает.
@@ -53,9 +50,7 @@ insert into public.person_contact (person_id, email, discord_user_id) values
   ('10000000-0000-4000-8000-000000000008', null,                   '900000000000000008'),
   ('10000000-0000-4000-8000-000000000009', null,                   null),
   ('10000000-0000-4000-8000-000000000010', null,                   null)
-on conflict (person_id) do update set
-  email = excluded.email,
-  discord_user_id = excluded.discord_user_id;
+on conflict (person_id) do nothing;
 
 -- Роли с датами
 insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from, valid_to, note) values
@@ -81,20 +76,14 @@ insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from
   -- Бывший сотрудник: роль закончилась.
   ('30000000-0000-4000-8000-000000000010', '10000000-0000-4000-8000-000000000010', 'artist',
     '20000000-0000-4000-8000-000000000002', '2026-01-01', '2026-06-30', 'Ушла из студии')
-on conflict (id) do update set
-  person_id = excluded.person_id,
-  role_key = excluded.role_key,
-  cell_id = excluded.cell_id,
-  valid_from = excluded.valid_from,
-  valid_to = excluded.valid_to,
-  note = excluded.note;
+on conflict (id) do nothing;
 
 -- Проекты и темы
 insert into public.project (id, name, kind) values
   ('40000000-0000-4000-8000-000000000001', 'Проект Маяк', 'client'),
   ('40000000-0000-4000-8000-000000000002', 'Проект Дюна', 'client'),
   ('40000000-0000-4000-8000-000000000003', 'Студия',      'internal')
-on conflict (id) do update set name = excluded.name, kind = excluded.kind;
+on conflict (id) do nothing;
 
 insert into public.lane (id, project_id, name, position) values
   ('50000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', 'Небоскрёбы',     10),
@@ -104,6 +93,6 @@ insert into public.lane (id, project_id, name, position) values
   ('50000000-0000-4000-8000-000000000005', '40000000-0000-4000-8000-000000000002', 'Оазис',          20),
   ('50000000-0000-4000-8000-000000000006', '40000000-0000-4000-8000-000000000003', 'Встречи',        10),
   ('50000000-0000-4000-8000-000000000007', '40000000-0000-4000-8000-000000000003', 'Обучение',       20)
-on conflict (id) do update set project_id = excluded.project_id, name = excluded.name, position = excluded.position;
+on conflict (id) do nothing;
 
 commit;
