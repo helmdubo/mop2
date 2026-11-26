@@ -475,7 +475,7 @@ declare
 begin
   select * into a from t.actor where key = p_actor;
   return is(
-    format('%s / %s / %s', private.request_via(), private.current_person_id(), private.has_role(a.role_key)),
+    format('%s / %s / %s', private.request_via(), private.current_person_id(), private.has_role(a.role_key)::text),
     format('%s / %s / true', a.via, a.self_person),
     a.label || ': запрос идёт от этого человека, через этот канал и с этой ролью');
 end
