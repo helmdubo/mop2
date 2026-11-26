@@ -372,15 +372,40 @@ label.inline-label {
 /* =============================================================================================
    Каркас: меню слева, страница справа
    ============================================================================================= */
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
 .shell {
+  flex: 1;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  min-height: 100vh;
+  min-height: 0;
 }
 
 .sidebar {
   background: var(--sidebar);
   border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Широкий экран: плашка и меню стоят на месте, прокручивается только страница справа. */
+@media (min-width: 900px) {
+  #root {
+    height: 100vh;
+  }
+
+  .shell {
+    overflow: hidden;
+  }
+
+  .main {
+    overflow-y: auto;
+  }
 }
 
 .sidebar-top {
@@ -397,9 +422,9 @@ label.inline-label {
 .sidebar-menu {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 60px);
-  position: sticky;
-  top: 24px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .nav a {
@@ -452,7 +477,11 @@ label.inline-label {
 .main {
   padding: 18px 24px 48px;
   min-width: 0;
-  max-width: 1200px;
+}
+
+/* Ширину ограничивает содержимое, а не сама область: полоса прокрутки остаётся у края окна. */
+.main > * {
+  max-width: 1152px;
 }
 
 /* =============================================================================================
