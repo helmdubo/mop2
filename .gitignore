@@ -15,6 +15,9 @@ build/
 coverage/
 *.log
 
+# Cloudflare Wrangler: локальные файлы сборки и запуска
+.wrangler/
+
 # Supabase CLI
 supabase/.temp/
 supabase/.branches/

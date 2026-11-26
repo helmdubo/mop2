@@ -6,16 +6,22 @@
     "node": ">=22"
   },
   "scripts": {
-    "check": "npm run repo-rules && npm run lint && npm test",
+    "check": "npm run repo-rules && npm run lint && npm run typecheck && npm test",
     "prepare": "node tools/setup/git-hooks.mjs",
     "repo-rules": "node tools/checks/repo-rules.mjs",
     "lint": "eslint .",
-    "test": "node --test \"tools/**/*.test.mjs\""
+    "test": "node --test \"tools/**/*.test.mjs\"",
+    "typecheck": "npm run typecheck -w web"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.13.0",
-    "supabase": "3.4.0"
-  }
+    "supabase": "3.4.0",
+    "typescript-eslint": "8.74.0"
+  },
+  "workspaces": [
+    "web"
+  ]
 }

@@ -1,0 +1,90 @@
+name: Тестовые данные mop-test
+
+# Загружает выдуманные данные из supabase/seed.sql в тестовую базу mop-test и заводит тестовые
+# учётные записи по ролям. Схему сюда не доставляет: миграции применяет интеграция Supabase с GitHub
+# после слияния в main, а эта задача только ждёт, пока они появятся.
+#
+# Запускается после каждой отправки в main, которая трогает базу или эти файлы, и вручную
+# (Actions → «Тестовые данные mop-test» → Run workflow) — только для ветки main.
+# Секреты (добавляет Founder): MOP_TEST_DB_URL, MOP_TEST_SECRET_KEY, MOP_TEST_USERS_PASSWORD.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/seed.sql'
+      - 'tools/seed/**'
+      - '.github/workflows/seed-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seed-mop-test
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: Загрузить тестовые данные в mop-test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROJECT_REF: bndgsvllvpelswvdrrma
+      MOP_TEST_DB_URL: ${{ secrets.MOP_TEST_DB_URL }}
+      MOP_TEST_SECRET_KEY: ${{ secrets.MOP_TEST_SECRET_KEY }}
+      MOP_TEST_USERS_PASSWORD: ${{ secrets.MOP_TEST_USERS_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Проверить, что секреты указывают на тестовый проект mop-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${MOP_TEST_DB_URL}" ] || [ -z "${MOP_TEST_SECRET_KEY}" ] || [ -z "${MOP_TEST_USERS_PASSWORD}" ]; then
+            echo "::error::Не заданы секреты MOP_TEST_DB_URL, MOP_TEST_SECRET_KEY или MOP_TEST_USERS_PASSWORD."
+            exit 1
+          fi
+          case "${MOP_TEST_DB_URL}" in
+            *"${PROJECT_REF}"*) ;;
+            *) echo "::error::MOP_TEST_DB_URL указывает не на проект mop-test (${PROJECT_REF}). Данные не загружаются."; exit 1 ;;
+          esac
+          psql "${MOP_TEST_DB_URL}" -XAtq -v ON_ERROR_STOP=1 -c "select 1" > /dev/null \
+            || { echo "::error::Не удалось подключиться к mop-test. Проверьте MOP_TEST_DB_URL: строка Session pooler с паролем базы."; exit 1; }
+
+      - name: Дождаться, пока интеграция Supabase применит все миграции
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$(ls supabase/migrations/*.sql 2>/dev/null | xargs -r -n1 basename | cut -c1-14 | sort -u)
+          missing="$expected"
+          for attempt in $(seq 1 45); do
+            applied=$(psql "${MOP_TEST_DB_URL}" -XAtq -c \
+              "select version from supabase_migrations.schema_migrations" 2>/dev/null | sort -u || true)
+            missing=$(comm -23 <(printf '%s\n' "$expected" | sed '/^$/d') <(printf '%s\n' "$applied" | sed '/^$/d'))
+            if [ -z "$missing" ]; then
+              echo "Все миграции из репозитория есть в mop-test."
+              break
+            fi
+            echo "Ждём миграции ($attempt/45): $(echo $missing)"
+            sleep 20
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::За 15 минут в mop-test не появились миграции: $(echo $missing). Руками их не применять — сообщить Founder."
+            exit 1
+          fi
+
+      - name: Загрузить выдуманные данные (supabase/seed.sql)
+        run: psql "${MOP_TEST_DB_URL}" -X -v ON_ERROR_STOP=1 -f supabase/seed.sql
+
+      - name: Завести тестовые учётные записи по ролям
+        run: node tools/seed/test-users.mjs
+
+      - name: Привязать тестовые учётные записи к тестовым людям
+        run: psql "${MOP_TEST_DB_URL}" -X -v ON_ERROR_STOP=1 -f tools/seed/link-test-users.sql
