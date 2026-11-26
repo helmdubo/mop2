@@ -187,12 +187,12 @@ select throws_ok($$delete from public.status where name = 'Done'$$, '42501', nul
 select throws_ok($$update public.status set category = 'done' where name = 'In Progress'$$, '42501', null,
   'категорию статуса через API изменить нельзя');
 reset role;
-select throws_ok($$update public.status set category = 'done' where name = 'In Progress'$$, '23514', null,
-  'категорию статуса нельзя изменить даже прямым запросом');
+select throws_ok($$update public.status set category = 'done' where name = 'In Progress'$$, '23514',
+  'status_category_fixed', 'категорию статуса нельзя изменить даже прямым запросом');
 select t.login('a3000000-0000-4000-8000-000000000003');
 set constraints all immediate;
-select throws_ok($$update public.status set is_archived = true where name = 'Done'$$, '23514', null,
-  'нельзя убрать в архив последний статус категории');
+select throws_ok($$update public.status set is_archived = true where name = 'Done'$$, '23514',
+  'last_status_in_category', 'нельзя убрать в архив последний статус категории');
 select lives_ok($$update public.status set is_archived = true where name = 'Ждёт клиента'$$,
   'статус убирается в архив, если в категории остаётся другой');
 set constraints all deferred;

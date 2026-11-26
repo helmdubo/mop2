@@ -276,14 +276,14 @@ insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from
 set constraints all immediate;
 select throws_ok(
   $$update public.role_assignment set valid_to = '2026-12-31' where id = 'd0000000-0000-4000-8000-000000000001'$$,
-  '23514', null, 'нельзя закрыть роль последнего Founder, который может войти (Founder без входа не в счёт)');
+  '23514', 'last_founder', 'нельзя закрыть роль последнего Founder, который может войти (Founder без входа не в счёт)');
 select throws_ok(
   $$update public.person_contact set email = 'founder-typo@t.example'
     where person_id = 'b0000000-0000-4000-8000-000000000001'$$,
-  '23514', null, 'последний Founder не может сменить себе почту: вход отвяжется, и войти будет некому');
+  '23514', 'last_founder', 'последний Founder не может сменить себе почту: вход отвяжется, и войти будет некому');
 select throws_ok(
   $$update public.person set status = 'former' where id = 'b0000000-0000-4000-8000-000000000001'$$,
-  '23514', null, 'нельзя уволить последнего действующего Founder');
+  '23514', 'last_founder', 'нельзя уволить последнего действующего Founder');
 set constraints all deferred;
 
 -- ---------------------------------------------------------------------------------------------

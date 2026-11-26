@@ -115,11 +115,11 @@ select is((select count(*)::int from public.change_log), 0, 'Cell Lead журн�
 reset role;
 
 -- Даже владелец базы не правит журнал без снятия защиты.
-select throws_ok($$update public.change_log set via = 'bot'$$, '42501', null,
+select throws_ok($$update public.change_log set via = 'bot'$$, '42501', 'change_log_append_only',
   'исправить журнал прямым запросом нельзя');
-select throws_ok($$delete from public.change_log$$, '42501', null,
+select throws_ok($$delete from public.change_log$$, '42501', 'change_log_append_only',
   'удалить записи журнала прямым запросом нельзя');
-select throws_ok($$truncate public.change_log$$, '42501', null,
+select throws_ok($$truncate public.change_log$$, '42501', 'change_log_append_only',
   'очистить журнал нельзя');
 select is(
   (select count(*)::int from information_schema.role_table_grants
