@@ -184,7 +184,7 @@ Founder сказал (2026-11-26), что MOP должен считать зар
 ## Стек
 
 - **База, вход, API:** Supabase — PostgreSQL 17, RLS, вход через Google. Миграции и команды через Supabase CLI (ставится командой `npm install`). Тесты базы — pgTAP в `supabase/tests/`.
-- **Бот:** Node.js, TypeScript, discord.js.
+- **Бот:** Node.js 22, TypeScript, discord.js 14.28.1 (только намерение `Guilds`), типы Node `@types/node` 22 для проверки типов. Собирается `tsc` в `bot/dist/`, запускается `node --env-file=../.env`.
 - **Веб:** React 19, TypeScript 6, сборка Vite 8. Одностраничное приложение без собственного сервера, без роутера и UI-библиотек. Размещается на Cloudflare Workers (только статика), выкладывает `npx wrangler deploy` в Workers Builds. Шрифт интерфейса — IBM Plex Mono (лицензия SIL OFL 1.1): файлы лежат в `web/public/fonts/` и отдаются самим сайтом, с внешних серверов шрифты не загружаются.
 - **Доступ к API из бота и веба:** `@supabase/supabase-js`.
 - **Проверки кода:** ESLint (с `typescript-eslint` и `eslint-plugin-react-hooks` для `web/`), проверка типов `tsc --noEmit`, тесты — встроенный `node --test`. TypeScript держится на 6.x, пока `typescript-eslint` не поддерживает 7.x.
@@ -205,7 +205,7 @@ docs/setup/           пошаговые инструкции для Founder: ч
 supabase/migrations/  схема и права
 supabase/tests/       тесты базы, включая тесты по ролям
 supabase/seed.sql     выдуманные данные для тестовой и локальной базы
-bot/                  бот Discord (появится на шаге 2)
+bot/                  бот Discord (npm workspace): каркас и пробы шага 2, см. `bot/README.md`
 web/                  веб-интерфейс (npm workspace)
 wrangler.jsonc        размещение веба на Cloudflare Workers
 tools/checks/         проверки правил репозитория и тесты к ним
@@ -232,6 +232,7 @@ data/                 выгрузки с настоящими данными; �
 - `npm install` — ставит инструменты (ESLint, Supabase CLI) и включает проверки git на этом компьютере. Выполняется один раз после получения репозитория.
 - `npm run check` — быстрые проверки без базы: правила репозитория, линтер, проверка типов веба, тесты. Идёт около полуминуты. Запускайте перед каждым коммитом. В Claude Code запускается сам в конце каждого хода, если в рабочей папке есть изменения. По отдельности: `npm run repo-rules`, `npm run lint`, `npm run typecheck`, `npm test`.
 - `npm run dev -w web` — веб на этом компьютере (http://localhost:5173), подключён к mop-test. `npm run build -w web` — сборка в `web/dist`.
+- `npm run bot:register` — регистрирует команды бота на сервере `DISCORD_GUILD_ID`; `npm run bot:start` — запускает бота на этом компьютере. Оба берут настройки из `.env` в корне (образец — `.env.example`, порядок — `bot/README.md`).
 - Тесты базы на этом компьютере не запускаются: для них нужен Docker, которого здесь нет. Они идут на GitHub при каждой отправке ветки вместе с быстрыми проверками. Там, где Docker есть: `npx supabase db start`, `npx supabase test db`, `npx supabase stop --no-backup`.
 - Новый тест базы — файл `supabase/tests/<имя>.test.sql` по образцу `000_smoke.test.sql`.
 - Новая миграция — файл `supabase/migrations/<ГГГГММДДЧЧММСС>_<имя_латиницей>.sql`. Метка времени позже всех миграций из `main`.
