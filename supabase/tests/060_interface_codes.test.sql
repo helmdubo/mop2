@@ -6,7 +6,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(29);
+select plan(34);
 
 create schema t;
 grant usage on schema t to authenticated;
@@ -118,6 +118,22 @@ select ok(
   and not has_function_privilege('authenticated', 'private.check_status_categories()', 'execute')
   and not has_function_privilege('anon', 'private.check_status_categories()', 'execute'),
   'функции, у которых права были отозваны, по-прежнему недоступны пользователям API');
+
+-- public.whoami() пересоздана и вызывается через API: заголовок и права — как в исходной миграции.
+select is((select prosecdef from pg_proc where oid = 'public.whoami()'::regprocedure), true,
+  'whoami() по-прежнему security definer');
+select is((select proconfig from pg_proc where oid = 'public.whoami()'::regprocedure), array['search_path=""'],
+  'у whoami() по-прежнему пустой search_path');
+select ok(has_function_privilege('authenticated', 'public.whoami()', 'execute'),
+  'whoami() может вызвать authenticated');
+select ok(not has_function_privilege('anon', 'public.whoami()', 'execute'),
+  'whoami() не может вызвать anon');
+select ok(
+  (select p.proacl is not null
+     and not exists (select 1 from aclexplode(p.proacl) a
+                     where a.grantee = 0 and a.privilege_type = 'EXECUTE')
+   from pg_proc p where p.oid = 'public.whoami()'::regprocedure),
+  'у whoami() нет права на выполнение для public');
 
 -- ---------------------------------------------------------------------------------------------
 -- Выдуманные данные: Founder с привязанным входом — единственный

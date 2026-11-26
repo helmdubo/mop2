@@ -133,6 +133,82 @@ alter table public.permission rename column description_ru to description;
 alter table public.country rename column name_ru to name;
 
 -- ---------------------------------------------------------------------------------------------
+-- «Кто я»: после переименования столбца role.name_ru тело ссылается на r.name
+-- ---------------------------------------------------------------------------------------------
+
+-- Тело один в один с 20261126100300_whoami.sql, кроме r.name_ru → r.name. create or replace
+-- сохраняет владельца и права (execute только у authenticated), поэтому grant/revoke не повторяются.
+create or replace function public.whoami()
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_person uuid;
+  v_via text;
+begin
+  if auth.uid() is null then
+    return null;
+  end if;
+
+  perform private.link_google_login();
+
+  v_via := private.request_via();
+  v_person := private.current_person_id();
+
+  return jsonb_build_object(
+    'via', v_via,
+    'person', (
+      select jsonb_build_object(
+        'id', p.id,
+        'display_name', p.display_name,
+        'status', p.status,
+        'country_code', p.country_code,
+        'timezone', p.timezone,
+        'today', (now() at time zone p.timezone)::date
+      )
+      from public.person p
+      where p.id = v_person
+    ),
+    'roles', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'role_key', ra.role_key,
+          'role_name', r.name,
+          'cell_id', ra.cell_id,
+          'cell_name', c.name,
+          'valid_from', ra.valid_from,
+          'valid_to', ra.valid_to
+        ) order by r.position)
+      from public.role_assignment ra
+      join public.role r on r.key = ra.role_key
+      left join public.cell c on c.id = ra.cell_id
+      join public.person p on p.id = ra.person_id
+      where ra.person_id = v_person
+        and p.status = 'employee'
+        and ra.valid_from <= (now() at time zone p.timezone)::date
+        and (ra.valid_to is null or ra.valid_to >= (now() at time zone p.timezone)::date)
+        and (v_via = 'web' or r.bot_allowed)
+    ), '[]'::jsonb),
+    'permissions', coalesce((
+      select jsonb_agg(pm.key order by pm.position)
+      from public.permission pm
+      where private.can(pm.key)
+    ), '[]'::jsonb),
+    'is_staff', private.is_staff(),
+    'is_founder', private.is_founder(),
+    'web_access', exists (
+      select 1
+      from private.active_roles() a
+      join public.role r on r.key = a.role_key
+      where r.web_allowed
+    )
+  );
+end
+$$;
+
+-- ---------------------------------------------------------------------------------------------
 -- Роли и права: английские названия
 -- ---------------------------------------------------------------------------------------------
 
@@ -432,81 +508,5 @@ begin
     raise exception 'interface_codes_cyrillic_left'
       using detail = 'Role, permission or country names still contain Cyrillic';
   end if;
-end
-$$;
-
--- ---------------------------------------------------------------------------------------------
--- «Кто я»: после переименования столбца role.name_ru тело ссылается на r.name
--- ---------------------------------------------------------------------------------------------
-
--- Тело один в один с 20261126100300_whoami.sql, кроме r.name_ru → r.name. create or replace
--- сохраняет владельца и права (execute только у authenticated), поэтому grant/revoke не повторяются.
-create or replace function public.whoami()
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = ''
-as $$
-declare
-  v_person uuid;
-  v_via text;
-begin
-  if auth.uid() is null then
-    return null;
-  end if;
-
-  perform private.link_google_login();
-
-  v_via := private.request_via();
-  v_person := private.current_person_id();
-
-  return jsonb_build_object(
-    'via', v_via,
-    'person', (
-      select jsonb_build_object(
-        'id', p.id,
-        'display_name', p.display_name,
-        'status', p.status,
-        'country_code', p.country_code,
-        'timezone', p.timezone,
-        'today', (now() at time zone p.timezone)::date
-      )
-      from public.person p
-      where p.id = v_person
-    ),
-    'roles', coalesce((
-      select jsonb_agg(jsonb_build_object(
-          'role_key', ra.role_key,
-          'role_name', r.name,
-          'cell_id', ra.cell_id,
-          'cell_name', c.name,
-          'valid_from', ra.valid_from,
-          'valid_to', ra.valid_to
-        ) order by r.position)
-      from public.role_assignment ra
-      join public.role r on r.key = ra.role_key
-      left join public.cell c on c.id = ra.cell_id
-      join public.person p on p.id = ra.person_id
-      where ra.person_id = v_person
-        and p.status = 'employee'
-        and ra.valid_from <= (now() at time zone p.timezone)::date
-        and (ra.valid_to is null or ra.valid_to >= (now() at time zone p.timezone)::date)
-        and (v_via = 'web' or r.bot_allowed)
-    ), '[]'::jsonb),
-    'permissions', coalesce((
-      select jsonb_agg(pm.key order by pm.position)
-      from public.permission pm
-      where private.can(pm.key)
-    ), '[]'::jsonb),
-    'is_staff', private.is_staff(),
-    'is_founder', private.is_founder(),
-    'web_access', exists (
-      select 1
-      from private.active_roles() a
-      join public.role r on r.key = a.role_key
-      where r.web_allowed
-    )
-  );
 end
 $$;
