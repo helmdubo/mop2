@@ -15,18 +15,17 @@ import type {
 
 export { formatDate, formatDateTime } from './i18n';
 
-// Запасное название и описание строки role, permission или country.
-// Убрать поддержку `*_ru` после слияния ветки feature/english-interface: до него в тестовой базе
-// столбцы ещё называются name_ru и description_ru.
-type DatabaseNamed = { name?: string | null; name_ru?: string | null };
-type DatabaseDescribed = { description?: string | null; description_ru?: string | null };
+// Запасное название и описание строки role, permission или country: показывается, только если
+// для ключа нет подписи в словаре (например, у роли, которую Founder завёл сам).
+type DatabaseNamed = { name?: string | null };
+type DatabaseDescribed = { description?: string | null };
 
 export function databaseName(row: DatabaseNamed | undefined, key: string): string {
-  return row?.name ?? row?.name_ru ?? key;
+  return row?.name ?? key;
 }
 
 export function databaseDescription(row: DatabaseDescribed | undefined): string {
-  return row?.description ?? row?.description_ru ?? '';
+  return row?.description ?? '';
 }
 
 // Подпись роли по ключу; fallback — название из базы (например, role_name из «кто я»).
