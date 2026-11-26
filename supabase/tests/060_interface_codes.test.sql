@@ -92,7 +92,7 @@ select is(
 -- ---------------------------------------------------------------------------------------------
 
 select is(
-  (select array_agg(format('%s:%s:%s', p.proname, p.prosecdef, array_to_string(p.proconfig, ','))
+  (select array_agg(format('%s:%s:%s', p.proname, p.prosecdef::text, array_to_string(p.proconfig, ','))
      order by p.proname)
    from pg_proc p
    where p.pronamespace = 'private'::regnamespace
