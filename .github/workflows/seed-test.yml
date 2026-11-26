@@ -7,6 +7,10 @@ name: Тестовые данные mop-test
 # Запускается после каждой отправки в main, которая трогает базу или эти файлы, и вручную
 # (Actions → «Тестовые данные mop-test» → Run workflow) — только для ветки main.
 # Секреты (добавляет Founder): MOP_TEST_DB_URL, MOP_TEST_SECRET_KEY, MOP_TEST_USERS_PASSWORD.
+# Необязательный секрет MOP_TEST_BOT_PASSWORD — пароль учётной записи бота bot@mop.example. Если он
+# задан, задача заводит учётную запись бота, записывает её в bot_account и проверяет шлюз Supabase:
+# доходит ли до базы заголовок x-mop-discord-user-id (tools/seed/gateway-check.mjs). Пока он не
+# задан, шаги бота пропускаются, остальное работает как раньше.
 
 on:
   push:
@@ -36,6 +40,7 @@ jobs:
       MOP_TEST_DB_URL: ${{ secrets.MOP_TEST_DB_URL }}
       MOP_TEST_SECRET_KEY: ${{ secrets.MOP_TEST_SECRET_KEY }}
       MOP_TEST_USERS_PASSWORD: ${{ secrets.MOP_TEST_USERS_PASSWORD }}
+      MOP_TEST_BOT_PASSWORD: ${{ secrets.MOP_TEST_BOT_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
 
@@ -88,3 +93,47 @@ jobs:
 
       - name: Привязать тестовые учётные записи к тестовым людям
         run: psql "${MOP_TEST_DB_URL}" -X -v ON_ERROR_STOP=1 -f tools/seed/link-test-users.sql
+
+      # Discord тестовых людей берутся из базы: Founder может заменить их на настоящие, поэтому их
+      # нет ни в репозитории, ни в журнале. Каждое значение маскируется (::add-mask::) до того, как
+      # его что-нибудь напечатает, и передаётся следующему шагу через GITHUB_ENV. Команды шага не
+      # печатаются (без set -x), вывод psql только сохраняется в переменные.
+      - name: Прочитать Discord тестовых людей для проверки шлюза
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${MOP_TEST_BOT_PASSWORD:-}" ]; then
+            echo "::notice::Секрет MOP_TEST_BOT_PASSWORD не задан: проверка шлюза для бота пропущена."
+            exit 0
+          fi
+          read_discord_id() {
+            local value
+            value=$(psql "${MOP_TEST_DB_URL}" -XAtq -v ON_ERROR_STOP=1 -c \
+              "select coalesce(discord_user_id, '') from public.person_contact where person_id = '$1'") \
+              || { echo "::error::Не удалось прочитать Discord тестовых людей из mop-test." >&2; exit 1; }
+            # Только как в ограничении столбца: 17–20 цифр. Всё остальное считается пустым.
+            if [[ "$value" =~ ^[0-9]{17,20}$ ]]; then
+              printf '%s' "$value"
+            fi
+          }
+          artist=$(read_discord_id 10000000-0000-4000-8000-000000000005)
+          founder=$(read_discord_id 10000000-0000-4000-8000-000000000001)
+          celllead=$(read_discord_id 10000000-0000-4000-8000-000000000004)
+          for value in "$artist" "$founder" "$celllead"; do
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+          {
+            echo "MOP_CHECK_ARTIST_DISCORD_ID=$artist"
+            echo "MOP_CHECK_FOUNDER_DISCORD_ID=$founder"
+            echo "MOP_CHECK_CELLLEAD_DISCORD_ID=$celllead"
+          } >> "$GITHUB_ENV"
+
+      - name: Проверить шлюз Supabase для бота (заголовок x-mop-discord-user-id)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${MOP_TEST_BOT_PASSWORD:-}" ]; then
+            echo "::notice::Секрет MOP_TEST_BOT_PASSWORD не задан: проверка шлюза для бота пропущена."
+            exit 0
+          fi
+          node tools/seed/gateway-check.mjs

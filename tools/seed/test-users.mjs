@@ -3,10 +3,12 @@
 //
 // Переменные окружения (секреты GitHub, агенты их не видят):
 //   MOP_TEST_SECRET_KEY      — секретный ключ sb_secret_… проекта mop-test;
-//   MOP_TEST_USERS_PASSWORD  — пароль тестовых учётных записей (его знает Founder).
+//   MOP_TEST_USERS_PASSWORD  — пароль тестовых учётных записей (его знает Founder);
+//   MOP_TEST_BOT_PASSWORD    — необязательный: пароль учётной записи бота bot@mop.example. Пока он
+//                              не задан, учётная запись бота не заводится.
 //
 // Учётные записи заводятся через Admin API Supabase Auth с уже подтверждённой почтой: писем никто
-// не получает. Привязку к людям MOP делает tools/seed/link-test-users.sql.
+// не получает. Привязку к людям MOP и запись бота в bot_account делает tools/seed/link-test-users.sql.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,14 +24,35 @@ export const TEST_ACCOUNTS = [
   'artist@mop.example',
 ];
 
+// Учётная запись входа бота Discord. Бот — не человек: в TEST_ACCOUNTS её нет, и ни к какому
+// человеку она не привязывается. В bot_account её записывает tools/seed/link-test-users.sql.
+export const BOT_ACCOUNT = 'bot@mop.example';
+
 const MIN_PASSWORD_LENGTH = 12;
 
-export function checkPassword(password) {
+export function checkPassword(password, label = 'Пароль тестовых учётных записей (секрет MOP_TEST_USERS_PASSWORD)') {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-    return `Пароль тестовых учётных записей (секрет MOP_TEST_USERS_PASSWORD) должен быть не короче ${MIN_PASSWORD_LENGTH} символов.`;
+    return `${label} должен быть не короче ${MIN_PASSWORD_LENGTH} символов.`;
   }
   if (!/[A-Za-zА-Яа-яЁё]/.test(password) || !/[0-9]/.test(password)) {
-    return 'Пароль тестовых учётных записей (секрет MOP_TEST_USERS_PASSWORD) должен содержать буквы и цифры.';
+    return `${label} должен содержать буквы и цифры.`;
+  }
+  return null;
+}
+
+// Секрет GitHub, которого нет, приходит пустой строкой: пусто и «не задан» — одно и то же.
+export function isBotPasswordSet(botPassword) {
+  return typeof botPassword === 'string' && botPassword !== '';
+}
+
+// Пароль бота: те же правила, что у тестовых учётных записей, и он не совпадает с их паролем.
+// Пустой пароль — не ошибка: значит, учётная запись бота пока не нужна.
+export function checkBotPassword(botPassword, usersPassword) {
+  if (!isBotPasswordSet(botPassword)) return null;
+  const weak = checkPassword(botPassword, 'Пароль учётной записи бота (секрет MOP_TEST_BOT_PASSWORD)');
+  if (weak) return weak;
+  if (botPassword === usersPassword) {
+    return 'Секрет MOP_TEST_BOT_PASSWORD не должен совпадать с MOP_TEST_USERS_PASSWORD.';
   }
   return null;
 }
@@ -77,7 +100,12 @@ async function findUserByEmail(secretKey, email) {
 async function main() {
   const secretKey = process.env.MOP_TEST_SECRET_KEY;
   const password = process.env.MOP_TEST_USERS_PASSWORD;
-  const problems = [checkSecretKey(secretKey), checkPassword(password)].filter(Boolean);
+  const botPassword = process.env.MOP_TEST_BOT_PASSWORD;
+  const problems = [
+    checkSecretKey(secretKey),
+    checkPassword(password),
+    checkBotPassword(botPassword, password),
+  ].filter(Boolean);
   if (problems.length) {
     for (const p of problems) process.stderr.write(`${p}\n`);
     process.exit(1);

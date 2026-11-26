@@ -21,3 +21,36 @@ where lower(pc.email) in (
   'founder@mop.example', 'pm@mop.example', 'teamlead@mop.example', 'celllead@mop.example', 'artist@mop.example'
 )
 order by pc.email;
+
+-- Учётная запись бота Discord (заводит tools/seed/test-users.mjs, если задан секрет
+-- MOP_TEST_BOT_PASSWORD). Бот — не человек: если его учётная запись оказалась привязана к человеку,
+-- скрипт останавливается до записи в bot_account, иначе бот действовал бы ещё и как этот человек в вебе.
+do $$
+begin
+  if exists (
+    select 1
+    from public.person_contact pc
+    join auth.users u on u.id = pc.user_id
+    where lower(u.email) = 'bot@mop.example'
+  ) then
+    raise exception 'bot_login_linked_to_person'
+      using detail = 'The bot login account must not be linked to any person_contact.user_id.';
+  end if;
+end
+$$;
+
+-- Записывает учётную запись бота в bot_account. Если учётной записи нет (секрет не задан), не
+-- добавляет ничего.
+insert into public.bot_account (user_id, name)
+select u.id, 'Test bot'
+from auth.users u
+where lower(u.email) = 'bot@mop.example'
+  and u.email_confirmed_at is not null
+on conflict do nothing;
+
+select exists (
+  select 1
+  from public.bot_account b
+  join auth.users u on u.id = b.user_id
+  where lower(u.email) = 'bot@mop.example'
+) as bot_account_registered;
