@@ -1,10 +1,22 @@
 import { useState, type FormEvent } from 'react';
 import { createLane, createProject, listLanes, listProjects, updateLane, updateProject } from '../api';
 import { useAction, useLoad } from '../hooks';
+import { t } from '../i18n';
 import { PROJECT_KINDS, projectKindLabel } from '../labels';
 import { moveUpdates, nextPosition } from '../order';
 import type { Lane, Project, ProjectKind } from '../types';
-import { ArchiveButton, EditableName, ErrorText, LoadState, MoveButtons, ShowArchived } from '../ui';
+import {
+  ArchiveButton,
+  Block,
+  DrawerForm,
+  EditableName,
+  ErrorText,
+  LoadState,
+  MoveButtons,
+  Page,
+  ShowArchived,
+  Tag,
+} from '../ui';
 
 async function loadProjects() {
   const [projects, lanes] = await Promise.all([listProjects(), listLanes()]);
@@ -13,61 +25,87 @@ async function loadProjects() {
 
 type ProjectsData = Awaited<ReturnType<typeof loadProjects>>;
 
-export function ProjectsSection({ canEdit }: { canEdit: boolean }) {
+export function ProjectsScreen({ canEdit }: { canEdit: boolean }) {
   const projects = useLoad(loadProjects);
+  const [adding, setAdding] = useState(false);
   return (
-    <LoadState data={projects.data} error={projects.error}>
-      {(data) => <ProjectsList canEdit={canEdit} data={data} reload={projects.reload} />}
-    </LoadState>
+    <Page
+      crumbs={[{ label: t('nav.group.dictionaries') }, { label: t('nav.projects') }]}
+      title={t('nav.projects')}
+      action={
+        canEdit && (
+          <button type="button" className="primary" onClick={() => setAdding(true)}>
+            {t('projects.add')}
+          </button>
+        )
+      }
+    >
+      {!canEdit && <p className="notice">{t('common.readOnly')}</p>}
+      <LoadState data={projects.data} error={projects.error}>
+        {(data) => <ProjectsList canEdit={canEdit} data={data} reload={projects.reload} />}
+      </LoadState>
+      {adding && (
+        <AddProjectDrawer
+          onCancel={() => setAdding(false)}
+          onDone={() => {
+            setAdding(false);
+            projects.reload();
+          }}
+        />
+      )}
+    </Page>
+  );
+}
+
+function AddProjectDrawer({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
+  const action = useAction();
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<ProjectKind>('client');
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => createProject({ name: name.trim(), kind }))) onDone();
+  }
+
+  return (
+    <DrawerForm
+      title={t('projects.newTitle')}
+      submitLabel={t('common.add')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
+      <label>
+        <span>{t('projects.name')}</span>
+        <input required autoFocus maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <label>
+        <span>{t('projects.kind')}</span>
+        <select value={kind} onChange={(event) => setKind(event.target.value as ProjectKind)}>
+          {PROJECT_KINDS.map((item) => (
+            <option key={item} value={item}>
+              {projectKindLabel(item)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </DrawerForm>
   );
 }
 
 function ProjectsList({ canEdit, data, reload }: { canEdit: boolean; data: ProjectsData; reload: () => void }) {
-  const action = useAction();
   const [showArchived, setShowArchived] = useState(false);
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<ProjectKind>('client');
   const projects = data.projects.filter((project) => showArchived || !project.is_archived);
-
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    if (await action.run(() => createProject({ name: name.trim(), kind }))) {
-      setName('');
-      reload();
-    }
-  }
 
   return (
     <>
-      <div className="section-head">
-        <h3>Проекты и темы</h3>
+      <div className="toolbar">
         <ShowArchived checked={showArchived} onChange={setShowArchived} />
       </div>
-      {canEdit && (
-        <form className="inline-form add-row" onSubmit={add}>
-          <input
-            required
-            maxLength={200}
-            placeholder="Название проекта"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <select value={kind} aria-label="Вид проекта" onChange={(event) => setKind(event.target.value as ProjectKind)}>
-            {PROJECT_KINDS.map((item) => (
-              <option key={item} value={item}>
-                {projectKindLabel(item)}
-              </option>
-            ))}
-          </select>
-          <button type="submit" disabled={action.busy}>
-            Добавить проект
-          </button>
-        </form>
-      )}
-      <ErrorText error={action.error} />
-      {projects.length === 0 && <p className="muted">Проектов нет.</p>}
+      {projects.length === 0 && <p className="muted">{t('projects.empty')}</p>}
       {projects.map((project) => (
-        <ProjectCard
+        <ProjectBlock
           key={project.id}
           canEdit={canEdit}
           project={project}
@@ -80,7 +118,7 @@ function ProjectsList({ canEdit, data, reload }: { canEdit: boolean; data: Proje
   );
 }
 
-function ProjectCard({
+function ProjectBlock({
   canEdit,
   project,
   lanes,
@@ -128,74 +166,90 @@ function ProjectCard({
   }
 
   return (
-    <div className={project.is_archived ? 'card dimmed' : 'card'}>
-      <div className="section-head">
-        <h4>
+    <Block
+      className={project.is_archived ? 'is-archived' : undefined}
+      title={
+        <>
           <EditableName
             value={project.name}
             canEdit={canEdit}
             busy={action.busy}
             onSave={(next) => saveProject({ name: next })}
           />
-        </h4>
-        <span className="badge">{projectKindLabel(project.kind)}</span>
-        {project.is_archived && <span className="badge muted-badge">в архиве</span>}
-        {canEdit && (
+          <Tag tone="accent">{projectKindLabel(project.kind)}</Tag>
+          {project.is_archived && <Tag>{t('common.archived')}</Tag>}
+        </>
+      }
+      actions={
+        canEdit && (
           <ArchiveButton
             archived={project.is_archived}
             busy={action.busy}
             onToggle={(archived) => void saveProject({ is_archived: archived })}
           />
-        )}
-      </div>
+        )
+      }
+    >
       <ErrorText error={action.error} />
       {lanes.length === 0 ? (
-        <p className="muted">Тем нет.</p>
+        <p className="muted">{t('projects.lanesEmpty')}</p>
       ) : (
-        <ul className="rows">
-          {lanes.map((lane, index) => (
-            <li key={lane.id} className={lane.is_archived ? 'dimmed' : undefined}>
-              <span className="index">{index + 1}.</span>
-              <EditableName
-                value={lane.name}
-                canEdit={canEdit}
-                busy={action.busy}
-                onSave={(next) => saveLane(lane.id, { name: next })}
-              />
-              {lane.is_archived && <span className="badge muted-badge">в архиве</span>}
-              {canEdit && (
-                <span className="row-actions">
-                  <MoveButtons
-                    index={index}
-                    count={lanes.length}
+        <table className="table">
+          <thead>
+            <tr>
+              <th className="narrow">#</th>
+              <th>{t('projects.lanes')}</th>
+              {canEdit && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {lanes.map((lane, index) => (
+              <tr key={lane.id} className={lane.is_archived ? 'dimmed' : undefined}>
+                <td className="narrow muted">{index + 1}</td>
+                <td>
+                  <EditableName
+                    value={lane.name}
+                    canEdit={canEdit}
                     busy={action.busy}
-                    onMove={(delta) => void move(index, delta)}
+                    onSave={(next) => saveLane(lane.id, { name: next })}
                   />
-                  <ArchiveButton
-                    archived={lane.is_archived}
-                    busy={action.busy}
-                    onToggle={(archived) => void saveLane(lane.id, { is_archived: archived })}
-                  />
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+                  {lane.is_archived && <Tag>{t('common.archived')}</Tag>}
+                </td>
+                {canEdit && (
+                  <td className="actions">
+                    <MoveButtons
+                      index={index}
+                      count={lanes.length}
+                      busy={action.busy}
+                      onMove={(delta) => void move(index, delta)}
+                    />
+                    <ArchiveButton
+                      archived={lane.is_archived}
+                      busy={action.busy}
+                      onToggle={(archived) => void saveLane(lane.id, { is_archived: archived })}
+                    />
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
       {canEdit && (
-        <form className="inline-form" onSubmit={addLane}>
+        <form className="inline-form add-row" onSubmit={addLane}>
           <input
             required
             maxLength={200}
-            placeholder="Новая тема"
+            placeholder={t('projects.newLane')}
+            aria-label={t('projects.newLane')}
             value={laneName}
             onChange={(event) => setLaneName(event.target.value)}
           />
           <button type="submit" disabled={action.busy}>
-            Добавить тему
+            {t('projects.addLane')}
           </button>
         </form>
       )}
-    </div>
+    </Block>
   );
 }

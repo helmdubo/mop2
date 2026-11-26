@@ -1,35 +1,88 @@
 import { useState, type FormEvent } from 'react';
 import { createCardType, listCardTypes, updateCardType } from '../api';
 import { useAction, useLoad } from '../hooks';
-import { CARD_KINDS, cardKindLabel, WORK_CLASSES, workClassLabel } from '../labels';
+import { t } from '../i18n';
+import { CARD_KINDS, WORK_CLASSES, cardKindLabel, workClassLabel } from '../labels';
 import type { CardKind, CardType, WorkClass } from '../types';
-import { ArchiveButton, EditableName, ErrorText, LoadState, ShowArchived } from '../ui';
+import { ArchiveButton, DrawerForm, EditableName, ErrorText, LoadState, Page, ShowArchived, Tag } from '../ui';
 
-export function CardTypesSection({ canEdit }: { canEdit: boolean }) {
+export function CardTypesScreen({ canEdit }: { canEdit: boolean }) {
   const types = useLoad(listCardTypes);
+  const [adding, setAdding] = useState(false);
   return (
-    <LoadState data={types.data} error={types.error}>
-      {(data) => <CardTypesTable canEdit={canEdit} types={data} reload={types.reload} />}
-    </LoadState>
+    <Page
+      crumbs={[{ label: t('nav.group.dictionaries') }, { label: t('nav.cardTypes') }]}
+      title={t('nav.cardTypes')}
+      action={
+        canEdit && (
+          <button type="button" className="primary" onClick={() => setAdding(true)}>
+            {t('cardTypes.add')}
+          </button>
+        )
+      }
+    >
+      {!canEdit && <p className="notice">{t('common.readOnly')}</p>}
+      <LoadState data={types.data} error={types.error}>
+        {(data) => <CardTypesTable canEdit={canEdit} types={data} reload={types.reload} />}
+      </LoadState>
+      {adding && (
+        <AddCardTypeDrawer
+          onCancel={() => setAdding(false)}
+          onDone={() => {
+            setAdding(false);
+            types.reload();
+          }}
+        />
+      )}
+    </Page>
   );
 }
 
 type CardTypePatch = { name?: string; kind?: CardKind; work_class?: WorkClass; is_archived?: boolean };
 
-function CardTypesTable({ canEdit, types, reload }: { canEdit: boolean; types: CardType[]; reload: () => void }) {
+function AddCardTypeDrawer({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
   const action = useAction();
-  const [showArchived, setShowArchived] = useState(false);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<CardKind>('stage');
   const [workClass, setWorkClass] = useState<WorkClass>('delivery');
 
-  async function add(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (await action.run(() => createCardType({ name: name.trim(), kind, work_class: workClass }))) {
-      setName('');
-      reload();
-    }
+    if (await action.run(() => createCardType({ name: name.trim(), kind, work_class: workClass }))) onDone();
   }
+
+  return (
+    <DrawerForm
+      title={t('cardTypes.newTitle')}
+      submitLabel={t('common.add')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
+      <label>
+        <span>{t('cardTypes.name')}</span>
+        <input required autoFocus maxLength={100} value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <label>
+        <span>{t('cardTypes.kind')}</span>
+        <KindSelect value={kind} onChange={setKind} />
+      </label>
+      <label>
+        <span>{t('cardTypes.workClass')}</span>
+        <WorkClassSelect value={workClass} onChange={setWorkClass} />
+      </label>
+      <p className="hint">{t('cardTypes.hint')}</p>
+    </DrawerForm>
+  );
+}
+
+function CardTypesTable({ canEdit, types, reload }: { canEdit: boolean; types: CardType[]; reload: () => void }) {
+  const action = useAction();
+  const [showArchived, setShowArchived] = useState(false);
+  const rows = CARD_KINDS.flatMap((group) =>
+    types.filter((type) => type.kind === group && (showArchived || !type.is_archived)),
+  );
 
   async function save(id: string, patch: CardTypePatch): Promise<boolean> {
     const ok = await action.run(() => updateCardType(id, patch));
@@ -39,95 +92,80 @@ function CardTypesTable({ canEdit, types, reload }: { canEdit: boolean; types: C
 
   return (
     <>
-      <div className="section-head">
-        <h3>Типы карточек</h3>
+      <div className="toolbar">
         <ShowArchived checked={showArchived} onChange={setShowArchived} />
       </div>
-      <p className="hint">
-        Вид работы решает, кто платит за часы: Delivery оплачивает клиент, накладные проекта и внутренняя работа
-        студии клиенту не выставляются.
-      </p>
-      {canEdit && (
-        <form className="inline-form add-row" onSubmit={add}>
-          <input
-            required
-            maxLength={100}
-            placeholder="Название типа"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <KindSelect value={kind} onChange={setKind} />
-          <WorkClassSelect value={workClass} onChange={setWorkClass} />
-          <button type="submit" disabled={action.busy}>
-            Добавить тип
-          </button>
-        </form>
-      )}
+      <p className="hint">{t('cardTypes.hint')}</p>
       <ErrorText error={action.error} />
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Название</th>
-            <th>Вид</th>
-            <th>Вид работы</th>
-            <th>Оплачивает клиент</th>
-            {canEdit && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {CARD_KINDS.flatMap((group) =>
-            types
-              .filter((type) => type.kind === group && (showArchived || !type.is_archived))
-              .map((type) => (
-                <tr key={type.id} className={type.is_archived ? 'dimmed' : undefined}>
-                  <td>
-                    <EditableName
-                      value={type.name}
-                      canEdit={canEdit}
-                      busy={action.busy}
-                      maxLength={100}
-                      onSave={(next) => save(type.id, { name: next })}
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('cardTypes.name')}</th>
+              <th>{t('cardTypes.kind')}</th>
+              <th>{t('cardTypes.workClass')}</th>
+              <th>{t('cardTypes.billable')}</th>
+              {canEdit && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((type) => (
+              <tr key={type.id} className={type.is_archived ? 'dimmed' : undefined}>
+                <td>
+                  <EditableName
+                    value={type.name}
+                    canEdit={canEdit}
+                    busy={action.busy}
+                    maxLength={100}
+                    onSave={(next) => save(type.id, { name: next })}
+                  />
+                  {type.is_archived && <Tag>{t('common.archived')}</Tag>}
+                </td>
+                <td>
+                  {canEdit ? (
+                    <KindSelect
+                      value={type.kind}
+                      disabled={action.busy}
+                      onChange={(next) => void save(type.id, { kind: next })}
                     />
-                    {type.is_archived && <span className="badge muted-badge">в архиве</span>}
-                  </td>
-                  <td>
-                    {canEdit ? (
-                      <KindSelect
-                        value={type.kind}
-                        disabled={action.busy}
-                        onChange={(next) => void save(type.id, { kind: next })}
-                      />
-                    ) : (
-                      cardKindLabel(type.kind)
-                    )}
-                  </td>
-                  <td>
-                    {canEdit ? (
-                      <WorkClassSelect
-                        value={type.work_class}
-                        disabled={action.busy}
-                        onChange={(next) => void save(type.id, { work_class: next })}
-                      />
-                    ) : (
-                      workClassLabel(type.work_class)
-                    )}
-                  </td>
-                  {/* Оплачиваемость выводит база из вида работы. */}
-                  <td>{type.is_billable ? 'Да' : 'Нет'}</td>
-                  {canEdit && (
-                    <td className="actions">
-                      <ArchiveButton
-                        archived={type.is_archived}
-                        busy={action.busy}
-                        onToggle={(archived) => void save(type.id, { is_archived: archived })}
-                      />
-                    </td>
+                  ) : (
+                    cardKindLabel(type.kind)
                   )}
-                </tr>
-              )),
-          )}
-        </tbody>
-      </table>
+                </td>
+                <td>
+                  {canEdit ? (
+                    <WorkClassSelect
+                      value={type.work_class}
+                      disabled={action.busy}
+                      onChange={(next) => void save(type.id, { work_class: next })}
+                    />
+                  ) : (
+                    workClassLabel(type.work_class)
+                  )}
+                </td>
+                {/* Оплачиваемость выводит база из вида работы. */}
+                <td>{type.is_billable ? t('common.yes') : t('common.no')}</td>
+                {canEdit && (
+                  <td className="actions">
+                    <ArchiveButton
+                      archived={type.is_archived}
+                      busy={action.busy}
+                      onToggle={(archived) => void save(type.id, { is_archived: archived })}
+                    />
+                  </td>
+                )}
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={canEdit ? 5 : 4} className="muted">
+                  {t('cardTypes.empty')}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
@@ -145,7 +183,7 @@ function KindSelect({
     <select
       value={value}
       disabled={disabled}
-      aria-label="Вид"
+      aria-label={t('cardTypes.kind')}
       onChange={(event) => onChange(event.target.value as CardKind)}
     >
       {CARD_KINDS.map((item) => (
@@ -170,7 +208,7 @@ function WorkClassSelect({
     <select
       value={value}
       disabled={disabled}
-      aria-label="Вид работы"
+      aria-label={t('cardTypes.workClass')}
       onChange={(event) => onChange(event.target.value as WorkClass)}
     >
       {WORK_CLASSES.map((item) => (

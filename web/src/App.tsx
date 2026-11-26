@@ -4,16 +4,16 @@ import { fetchWhoAmI, getSession, onAuthChange, signOut } from './api';
 import { useAction, useHashPath, useLoad } from './hooks';
 import { t, type MessageKey } from './i18n';
 import { roleLabel } from './labels';
-import { CardTypesSection } from './screens/CardTypes';
+import { CardTypesScreen } from './screens/CardTypes';
 import { CellsScreen } from './screens/Cells';
 import { HistoryScreen } from './screens/History';
 import { LoginScreen } from './screens/Login';
 import { MeScreen } from './screens/Me';
 import { PeopleScreen } from './screens/People';
 import { PermissionsScreen } from './screens/Permissions';
-import { PipelinesSection } from './screens/Pipelines';
-import { ProjectsSection } from './screens/Projects';
-import { StatusesSection } from './screens/Statuses';
+import { PipelinesScreen } from './screens/Pipelines';
+import { ProjectsScreen } from './screens/Projects';
+import { StatusesScreen } from './screens/Statuses';
 import type { StaffMe } from './types';
 import { ErrorText, Loading, TestBanner } from './ui';
 
@@ -232,16 +232,16 @@ function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void
       screen = <CellsScreen me={me} />;
       break;
     case 'projects':
-      screen = <ProjectsSection canEdit={canEdit} />;
+      screen = <ProjectsScreen canEdit={canEdit} />;
       break;
     case 'statuses':
-      screen = <StatusesSection canEdit={canEdit} />;
+      screen = <StatusesScreen canEdit={canEdit} />;
       break;
     case 'card-types':
-      screen = <CardTypesSection canEdit={canEdit} />;
+      screen = <CardTypesScreen canEdit={canEdit} />;
       break;
     case 'pipelines':
-      screen = <PipelinesSection canEdit={canEdit} />;
+      screen = <PipelinesScreen canEdit={canEdit} />;
       break;
     case 'permissions':
       screen = <PermissionsScreen me={me} refreshMe={refreshMe} />;
