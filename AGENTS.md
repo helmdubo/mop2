@@ -199,6 +199,8 @@ tools/checks/         проверки правил репозитория и т
 tools/seed/           загрузка тестовых учётных записей по ролям в mop-test
 tools/setup/          включение проверок git при `npm install`
 tools/kaiten/         разовая выгрузка справочных данных из Kaiten, только чтение
+tools/brief/          превращает выгрузку оригинала брифа в копию `docs/brief.md` (`python -I tools/brief/decode_brief.py <выгрузка> docs/brief.md <ГГГГ-ММ-ДД>`)
+docs/plans/           планы шагов сборки: черновик до «да» Founder, затем принятый план
 .githooks/            проверки git перед коммитом и отправкой
 .github/workflows/    автоматические проверки на GitHub
 data/                 выгрузки с настоящими данными; не в репозитории, целиком не читать
