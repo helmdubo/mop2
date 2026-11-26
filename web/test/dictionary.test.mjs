@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const entries = Object.entries(en);
 
 describe('dictionary en.ts', () => {
-  test('the dictionary is not empty', () => {
+  test('the dictionary loads with texts (an empty one would leave every screen blank)', () => {
     assert.ok(entries.length > 0);
   });
 

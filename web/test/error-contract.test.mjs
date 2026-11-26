@@ -2,7 +2,8 @@
 // в глоссарии («Коды ошибок базы»), у кода есть текст в словаре веба (errors.ts → en.ts).
 // Миграции и глоссарий читаются как текст. Запуск: npm test
 import { errors, i18n, labels, ROOT } from './load.mjs';
-import { readdirSync, readFileSync } from 'node:fs';
+import { MACHINE_CODE, parseMigration, readMigrations } from './migrations.mjs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,109 +11,10 @@ import assert from 'node:assert/strict';
 const { databaseErrorText } = errors;
 const { t } = i18n;
 
-const MACHINE_CODE = /^[a-z][a-z0-9_]*$/;
 const MIGRATIONS = path.join(ROOT, 'supabase', 'migrations');
 const GLOSSARY = path.join(ROOT, 'docs', 'glossary.md');
 
-// ---------------------------------------------------------------------------------------------
-// Разбор миграций
-// ---------------------------------------------------------------------------------------------
-
-// Убирает комментарии `--` до конца строки, не трогая строки в одинарных кавычках.
-function stripComments(sql) {
-  let out = '';
-  let inString = false;
-  for (let i = 0; i < sql.length; i += 1) {
-    const ch = sql[i];
-    if (inString) {
-      out += ch;
-      if (ch === "'") inString = false;
-      continue;
-    }
-    if (ch === "'") {
-      inString = true;
-      out += ch;
-      continue;
-    }
-    if (ch === '-' && sql[i + 1] === '-') {
-      while (i < sql.length && sql[i] !== '\n') i += 1;
-      out += '\n';
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-// Конец оператора: первая `;` вне одинарных кавычек.
-function statementEnd(text, from) {
-  let inString = false;
-  for (let i = from; i < text.length; i += 1) {
-    if (text[i] === "'") inString = !inString;
-    else if (text[i] === ';' && !inString) return i;
-  }
-  return text.length;
-}
-
-function unquote(literal) {
-  return literal.slice(1, -1).replace(/''/g, "'");
-}
-
-const RAISE_LEVELS = new Set(['debug', 'log', 'info', 'notice', 'warning', 'exception']);
-
-// Ошибки (уровень exception), которые выбрасывает тело функции или блока do.
-// Сообщение — первая строка после raise или `message = '...'` в using; без сообщения (повторный
-// `raise;`) пропускается. Сообщение со склейкой или format() вернётся как null: такое тоже ошибка.
-function raisedErrors(body) {
-  const found = [];
-  const raise = /\braise\b/gi;
-  for (let match = raise.exec(body); match; match = raise.exec(body)) {
-    const end = statementEnd(body, match.index);
-    const statement = body.slice(match.index + match[0].length, end).trim();
-    raise.lastIndex = end;
-    const firstWord = /^([a-z_]+)/i.exec(statement)?.[1]?.toLowerCase();
-    const level = firstWord && RAISE_LEVELS.has(firstWord) ? firstWord : 'exception';
-    if (level !== 'exception') continue;
-    const rest = firstWord === 'exception' ? statement.slice(firstWord.length).trim() : statement;
-    if (rest === '') continue;
-    const literal = /^'(?:[^']|'')*'/.exec(rest)?.[0];
-    const usingMessage = /\bmessage\s*=\s*('(?:[^']|'')*')/i.exec(rest)?.[1];
-    const message = literal ? unquote(literal) : usingMessage ? unquote(usingMessage) : null;
-    const errcode = /\berrcode\s*=\s*'(\w+)'/i.exec(rest)?.[1] ?? null;
-    found.push({ message, errcode, statement: `raise ${statement}` });
-  }
-  return found;
-}
-
-// Тела в долларовых кавычках: функции (последнее определение по имени побеждает, как в базе)
-// и блоки do. Блок do — проверка внутри самой миграции: его ошибка останавливает миграцию
-// и до человека не доходит.
-function readMigrations() {
-  const files = readdirSync(MIGRATIONS)
-    .filter((name) => name.endsWith('.sql'))
-    .sort();
-  const functions = new Map();
-  const doBlocks = [];
-  for (const file of files) {
-    const sql = stripComments(readFileSync(path.join(MIGRATIONS, file), 'utf8'));
-    const dollar = /\$(\w*)\$([\s\S]*?)\$\1\$/g;
-    let previousEnd = 0;
-    for (let match = dollar.exec(sql); match; match = dollar.exec(sql)) {
-      const before = sql.slice(previousEnd, match.index);
-      const head = before.slice(before.lastIndexOf(';') + 1);
-      previousEnd = match.index + match[0].length;
-      const fn = /\bcreate\s+(?:or\s+replace\s+)?function\s+([\w."]+)/i.exec(head);
-      if (fn) {
-        functions.set(fn[1].replace(/"/g, '').toLowerCase(), { file, raises: raisedErrors(match[2]) });
-      } else if (/\bdo\s*$/i.test(head)) {
-        doBlocks.push({ file, raises: raisedErrors(match[2]) });
-      }
-    }
-  }
-  return { files, functions, doBlocks };
-}
-
-const migrations = readMigrations();
+const migrations = readMigrations(MIGRATIONS);
 
 // Код → SQLSTATE по действующим (последним) определениям функций.
 const migrationCodes = new Map();
@@ -123,7 +25,7 @@ for (const [name, fn] of migrations.functions) {
     if (known && known.errcode !== raised.errcode) {
       throw new Error(`Code ${raised.message} is raised with two SQLSTATEs: ${known.errcode}, ${raised.errcode}`);
     }
-    migrationCodes.set(raised.message, { errcode: raised.errcode, where: `${name} (${fn.file})` });
+    migrationCodes.set(raised.message, { errcode: raised.errcode, hintKeys: raised.hintKeys, where: `${name} (${fn.file})` });
   }
 }
 
@@ -169,6 +71,10 @@ function assertHasDictionaryText(code, errcode, hint) {
     hint: hint ?? null,
   };
   const text = databaseErrorText(raw);
+  // Без SQLSTATE: иначе код без своей ветки в errors.ts тихо получит текст ошибки Postgres
+  // с тем же SQLSTATE (например, «This name is already taken» у 23505).
+  const byCodeOnly = databaseErrorText({ ...raw, code: undefined });
+  assert.equal(byCodeOnly, text, `${code}: the text comes from the SQLSTATE, not from the code`);
   assert.notEqual(text, t('error.unknown', { code }), `${code}: the user would see "Something went wrong (${code})"`);
   assert.ok(!UNKNOWN_TEXTS.has(text), `${code}: the user would see a generic text: ${text}`);
   assert.ok(!text.includes('Raw database detail'), `${code}: raw database detail shown to the user`);
@@ -239,11 +145,69 @@ describe('error contract: migrations → glossary → web dictionary', () => {
     }
   });
 
+  test('every raise in the migrations was attributed to a function or a do block (none slipped past the parser)', () => {
+    assert.equal(migrations.attributedRaises, migrations.allRaises);
+  });
+
+  test('the hint keys a migration sends are the ones the glossary documents (otherwise the value is lost)', () => {
+    for (const [code, { hintKeys }] of migrationCodes) {
+      const documented = glossaryCodes.get(code)?.hintKeys;
+      if (!documented) continue;
+      assert.deepEqual([...hintKeys].sort(), [...documented].sort(), code);
+    }
+  });
+
   test('errors from checks inside a migration (do blocks) stop the migration and are not in the contract', () => {
     const selfChecks = migrations.doBlocks.flatMap((block) => block.raises.map((r) => r.message));
     for (const code of selfChecks) {
       assert.ok(!migrationCodes.has(code), `${code} is both a migration self-check and a user-facing code`);
     }
+  });
+});
+
+describe('migration parser on invented SQL (so the contract test does not pass on nothing)', () => {
+  const sql = `
+-- raise exception 'commented_out_code';
+create or replace function private.invented_check()
+returns trigger language plpgsql as $$
+begin
+  raise notice 'just a notice';
+  raise exception 'invented_code' using errcode = '22023',
+    detail = 'Text; with a semicolon', hint = jsonb_build_object('alpha', 1, 'beta', new.beta)::text;
+  raise 'default_level_code' using errcode = 'P0001';
+  raise exception using message = 'using_message_code', errcode = '23514';
+  raise exception 'Свободный текст %', new.id;
+  raise;
+end
+$$;
+do $body$
+begin
+  raise exception 'invented_self_check';
+end
+$body$;
+`;
+  const parsed = parseMigration(sql);
+
+  test('raises inside a function are found with message, SQLSTATE and hint keys; comments and notices are not', () => {
+    assert.equal(parsed.functions.length, 1);
+    assert.equal(parsed.functions[0].name, 'private.invented_check');
+    assert.deepEqual(
+      parsed.functions[0].raises.map(({ message, errcode, hintKeys }) => [message, errcode, hintKeys]),
+      [
+        ['invented_code', '22023', ['alpha', 'beta']],
+        ['default_level_code', 'P0001', []],
+        ['using_message_code', '23514', []],
+        ['Свободный текст %', null, []],
+      ],
+    );
+  });
+
+  test('a raise in a do block is a migration self-check, kept apart from function errors', () => {
+    assert.deepEqual(
+      parsed.doBlocks.flatMap((block) => block.raises.map((raised) => raised.message)),
+      ['invented_self_check'],
+    );
+    assert.equal(parsed.allRaises.length, 5);
   });
 });
 
@@ -398,7 +362,7 @@ describe('errors.ts: sign-in and other errors', () => {
     assert.equal(errors.errorText(null), t('error.unknownNoCode'));
   });
 
-  test('NO_RIGHTS is the no-rights dictionary text', () => {
+  test('the shared no-rights text is the dictionary one, not a hard-coded phrase', () => {
     assert.equal(errors.NO_RIGHTS, t('error.noRights'));
   });
 });

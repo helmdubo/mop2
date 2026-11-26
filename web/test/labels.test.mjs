@@ -141,7 +141,7 @@ describe('labels: dates', () => {
     assert.equal(plainSpaces(labels.formatPeriod('2026-01-05', null)), t('period.open', { from: 'Jan 5, 2026' }));
   });
 
-  test('labels re-exports the i18n date helpers', () => {
+  test('screens importing dates from labels get the same formatting as everywhere else', () => {
     assert.equal(labels.formatDate, i18n.formatDate);
     assert.equal(labels.formatDateTime, i18n.formatDateTime);
   });

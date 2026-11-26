@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const { compareText, formatDate, formatDateTime, formatNumber, isMessageKey, regionName, t, tOr, tPlural } = i18n;
 
 describe('i18n: texts', () => {
-  test('the interface language is English', () => {
+  test('the interface is in English (Founder decision), not in another locale', () => {
     assert.equal(i18n.LOCALE, 'en');
   });
 
