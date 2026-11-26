@@ -57,9 +57,14 @@ function codedErrorText(error: DatabaseError): string | null {
   }
 }
 
+// Запрос не дошёл до сервера (нет сети, сервер недоступен): браузер сообщает об этом текстом,
+// кода у такой ошибки нет.
+const NETWORK_FAILURE = /failed to fetch|networkerror|load failed|network request failed/i;
+
 // Общий текст с кодом в скобках: машинный код, если он есть, иначе SQLSTATE.
 function unknownErrorText(error: DatabaseError): string {
   const message = error.message ?? '';
+  if (NETWORK_FAILURE.test(message)) return t('error.network');
   const code = MACHINE_CODE.test(message) ? message : error.code;
   return code ? t('error.unknown', { code }) : t('error.unknownNoCode');
 }

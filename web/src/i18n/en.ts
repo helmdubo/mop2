@@ -336,6 +336,7 @@ export const en = {
   'error.invalidValue': 'This value is not allowed',
   'error.unknown': 'Something went wrong ({code})',
   'error.unknownNoCode': 'Something went wrong',
+  'error.network': 'No connection to the server. Check your internet connection and try again.',
   'error.db.last_founder':
     'MOP cannot be left without an active, open-ended Founder who can sign in. First assign the Founder role to another person with a linked sign-in.',
   'error.db.timezone_unknown': 'The time zone {timezone} is not known to the database',

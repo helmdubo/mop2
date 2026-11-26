@@ -105,16 +105,28 @@ export function Tag({ tone = 'neutral', children }: { tone?: 'ok' | 'warn' | 'ne
 }
 
 // Боковая панель справа для форм. Закрывается крестиком, Esc и кнопкой отмены в форме.
-export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+// Пока идёт сохранение (busy), закрыть панель нельзя: иначе отказ базы никто не увидит,
+// а принятое изменение будет выглядеть отменённым.
+export function Drawer({
+  title,
+  onClose,
+  busy = false,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  busy?: boolean;
+  children: ReactNode;
+}) {
   const titleId = useId();
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !busy) onClose();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, busy]);
 
   return (
     <div className="drawer-layer">
@@ -122,7 +134,14 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
       <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="drawer-head">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="ghost" aria-label={t('common.close')} title={t('common.close')} onClick={onClose}>
+          <button
+            type="button"
+            className="ghost"
+            aria-label={t('common.close')}
+            title={t('common.close')}
+            disabled={busy}
+            onClick={onClose}
+          >
             ×
           </button>
         </div>
@@ -153,7 +172,7 @@ export function DrawerForm({
   children: ReactNode;
 }) {
   return (
-    <Drawer title={title} onClose={onCancel}>
+    <Drawer title={title} onClose={onCancel} busy={busy}>
       <form className="drawer-form" onSubmit={onSubmit}>
         <div className="drawer-body">
           {children}

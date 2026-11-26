@@ -232,7 +232,11 @@ function PeopleList({
                 <tr
                   key={person.id}
                   className={person.status === 'former' ? 'clickable dimmed' : 'clickable'}
-                  onClick={() => navigate('people', person.id)}
+                  onClick={(event) => {
+                    // Щелчок по самой ссылке (в том числе с Ctrl — «в новой вкладке») делает браузер.
+                    if ((event.target as HTMLElement).closest('a')) return;
+                    navigate('people', person.id);
+                  }}
                 >
                   <td>
                     <a href={`#people/${encodeURIComponent(person.id)}`}>{person.display_name}</a>
