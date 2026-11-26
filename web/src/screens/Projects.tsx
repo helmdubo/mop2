@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { createLane, createProject, listLanes, listProjects, updateLane, updateProject } from '../api';
 import { useAction, useLoad } from '../hooks';
-import { PROJECT_KINDS, PROJECT_KIND_LABEL } from '../labels';
+import { PROJECT_KINDS, projectKindLabel } from '../labels';
 import { moveUpdates, nextPosition } from '../order';
 import type { Lane, Project, ProjectKind } from '../types';
 import { ArchiveButton, EditableName, ErrorText, LoadState, MoveButtons, ShowArchived } from '../ui';
@@ -55,7 +55,7 @@ function ProjectsList({ canEdit, data, reload }: { canEdit: boolean; data: Proje
           <select value={kind} aria-label="Вид проекта" onChange={(event) => setKind(event.target.value as ProjectKind)}>
             {PROJECT_KINDS.map((item) => (
               <option key={item} value={item}>
-                {PROJECT_KIND_LABEL[item]}
+                {projectKindLabel(item)}
               </option>
             ))}
           </select>
@@ -138,7 +138,7 @@ function ProjectCard({
             onSave={(next) => saveProject({ name: next })}
           />
         </h4>
-        <span className="badge">{PROJECT_KIND_LABEL[project.kind]}</span>
+        <span className="badge">{projectKindLabel(project.kind)}</span>
         {project.is_archived && <span className="badge muted-badge">в архиве</span>}
         {canEdit && (
           <ArchiveButton

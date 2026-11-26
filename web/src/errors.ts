@@ -1,7 +1,9 @@
-// Перевод ошибок базы и входа на понятный человеку русский. Правил здесь нет: что разрешено,
-// решает база, веб только пересказывает её ответ.
+// Ошибки базы и входа → понятный человеку текст из словаря. Правил здесь нет: что разрешено,
+// решает база, веб только пересказывает её ответ. Сырой текст базы человеку не показывается.
+import { t } from './i18n';
+import { statusCategoryLabel } from './labels';
 
-export const NO_RIGHTS = 'Нет прав на это действие';
+export const NO_RIGHTS = t('error.noRights');
 
 // Ошибка, текст которой уже готов для показа человеку.
 export class MopError extends Error {
@@ -11,54 +13,99 @@ export class MopError extends Error {
   }
 }
 
-type DatabaseError = { code?: string; message?: string };
+type DatabaseError = { code?: string; message?: string; hint?: string | null };
 
-function hasCyrillic(text: string): boolean {
-  return /[а-яё]/i.test(text);
+// Машинный код ошибки, которую база выбрасывает сама (docs/glossary.md, «Коды ошибок базы»).
+const MACHINE_CODE = /^[a-z][a-z0-9_]*$/;
+
+// Значение из hint: там строка с JSON-объектом. Не JSON или нет поля — null.
+function hintValue(hint: string | null | undefined, field: string): string | null {
+  if (!hint) return null;
+  try {
+    const parsed: unknown = JSON.parse(hint);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const value = (parsed as Record<string, unknown>)[field];
+    if (typeof value === 'string' && value !== '') return value;
+    if (typeof value === 'number') return String(value);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// Ошибка с машинным кодом базы → текст; null — код не из списка.
+function codedErrorText(error: DatabaseError): string | null {
+  switch (error.message) {
+    case 'last_founder':
+      return t('error.db.last_founder');
+    case 'timezone_unknown': {
+      const timezone = hintValue(error.hint, 'timezone');
+      return timezone ? t('error.db.timezone_unknown', { timezone }) : t('error.db.timezone_unknown.bare');
+    }
+    case 'last_status_in_category': {
+      const category = hintValue(error.hint, 'category');
+      return category
+        ? t('error.db.last_status_in_category', { category: statusCategoryLabel(category) })
+        : t('error.db.last_status_in_category.bare');
+    }
+    case 'status_category_fixed':
+      return t('error.db.status_category_fixed');
+    case 'change_log_append_only':
+      return t('error.db.change_log_append_only');
+    default:
+      return null;
+  }
+}
+
+// Общий текст с кодом в скобках: машинный код, если он есть, иначе SQLSTATE.
+function unknownErrorText(error: DatabaseError): string {
+  const message = error.message ?? '';
+  const code = MACHINE_CODE.test(message) ? message : error.code;
+  return code ? t('error.unknown', { code }) : t('error.unknownNoCode');
 }
 
 // Ошибка ответа базы (PostgREST) → текст для человека.
 export function databaseErrorText(error: DatabaseError): string {
+  const coded = codedErrorText(error);
+  if (coded !== null) return coded;
+
+  // Ошибки самого Postgres: по SQLSTATE и имени ограничения.
   const code = error.code ?? '';
   const message = error.message ?? '';
   if (code === '42501' || /row-level security/i.test(message)) return NO_RIGHTS;
   if (code === '23505') {
-    if (message.includes('person_contact_email_key')) return 'Эта почта уже есть у другого человека';
-    if (message.includes('person_contact_discord_key')) return 'Этот Discord уже есть у другого человека';
-    return 'Такое название уже есть';
+    if (message.includes('person_contact_email_key')) return t('error.duplicateEmail');
+    if (message.includes('person_contact_discord_key')) return t('error.duplicateDiscord');
+    return t('error.duplicateName');
   }
-  if (code === '23P01') {
-    return (
-      'Пересекается с другой ролью этого человека или ячейки: человек может быть только в одной ячейке, ' +
-      'у ячейки — один лид, одна роль не повторяется в те же даты'
-    );
-  }
+  if (code === '23P01') return t('error.overlap');
   if (code === '23503') {
     // Изменение типа карточки, на который ссылается пайплайн или его стадия:
     // 'update or delete on table "card_type" violates foreign key constraint ... on table "pipeline_stage"'.
-    if (message.includes('table "card_type"') && message.includes('pipeline')) {
-      return 'Этот тип стоит в пайплайне: сменить его вид нельзя';
-    }
-    return 'Ссылка на несуществующую запись (например, часовой пояс не из выбранной страны)';
+    if (message.includes('table "card_type"') && message.includes('pipeline')) return t('error.cardTypeInPipeline');
+    return t('error.missingReference');
   }
   if (code === '23514') {
-    if (message.includes('person_contact_discord_user_id_check')) return 'Discord ID — от 17 до 20 цифр';
-    return hasCyrillic(message) ? message : 'Значение не подходит';
+    if (message.includes('person_contact_discord_user_id_check')) return t('error.discordFormat');
+    if (/violates check constraint/i.test(message)) return t('error.invalidValue');
   }
-  return `Не получилось: ${message || code || 'неизвестная ошибка'}`;
+  return unknownErrorText(error);
 }
 
+type AuthError = { code?: string; message?: string; status?: number };
+
 // Ошибка входа (Supabase Auth) → текст для человека.
-export function authErrorText(error: DatabaseError): string {
+export function authErrorText(error: AuthError): string {
   const message = error.message ?? '';
-  if (/invalid login credentials/i.test(message)) return 'Неверная почта или пароль';
-  if (/email not confirmed/i.test(message)) return 'Почта не подтверждена';
-  return `Не получилось войти: ${message || 'неизвестная ошибка'}`;
+  if (/invalid login credentials/i.test(message)) return t('error.auth.invalidCredentials');
+  if (/email not confirmed/i.test(message)) return t('error.auth.emailNotConfirmed');
+  const code = error.code ?? (error.status ? String(error.status) : '');
+  return code ? t('error.auth.failed', { code }) : t('error.auth.failedNoCode');
 }
 
 // Любая пойманная ошибка → текст для показа.
 export function errorText(error: unknown): string {
   if (error instanceof MopError) return error.message;
-  if (error instanceof Error) return `Не получилось: ${error.message}`;
-  return `Не получилось: ${String(error)}`;
+  if (error instanceof Error && error.name && error.name !== 'Error') return t('error.unknown', { code: error.name });
+  return t('error.unknownNoCode');
 }

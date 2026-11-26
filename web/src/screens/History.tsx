@@ -12,21 +12,27 @@ import {
 } from '../api';
 import { errorText } from '../errors';
 import { useAction, useLoad } from '../hooks';
+import { t } from '../i18n';
 import {
-  ACTION_LABEL,
-  CARD_KIND_LABEL,
-  FIELD_LABEL,
-  PERSON_STATUS_LABEL,
-  PROJECT_KIND_LABEL,
-  STATUS_CATEGORY_LABEL,
-  TABLE_LABEL,
-  VIA_LABEL,
-  WORK_CLASS_LABEL,
+  LOGGED_TABLES,
+  cardKindLabel,
+  changeActionLabel,
+  countryLabel,
+  fieldLabel,
   formatDate,
   formatDateTime,
+  permissionLabel,
+  personStatusLabel,
+  projectKindLabel,
+  roleLabel,
+  roleRowLabel,
+  statusCategoryLabel,
+  tableLabel,
+  viaLabel,
+  workClassLabel,
 } from '../labels';
 import type { ChangeLogEntry } from '../types';
-import { ErrorText, Loading } from '../ui';
+import { ErrorText, Loading, Page } from '../ui';
 
 const PAGE_SIZE = 100;
 
@@ -47,12 +53,12 @@ async function loadLookups() {
   return {
     person: map(persons, (item) => item.id, (item) => item.display_name),
     cell: map(cells, (item) => item.id, (item) => item.name),
-    role: map(roles, (item) => item.key, (item) => item.name_ru),
-    permission: map(permissions, (item) => item.key, (item) => item.name_ru),
+    role: map(roles, (item) => item.key, (item) => roleRowLabel(item)),
+    permission: map(permissions, (item) => item.key, (item) => permissionLabel(item.key, item)),
     cardType: map(cardTypes, (item) => item.id, (item) => item.name),
     pipeline: map(pipelines, (item) => item.id, (item) => item.name),
     project: map(projects, (item) => item.id, (item) => item.name),
-    country: map(countries, (item) => item.code, (item) => item.name_ru),
+    country: map(countries, (item) => item.code, (item) => countryLabel(item.code, item)),
   };
 }
 
@@ -72,8 +78,8 @@ function lookup(map: Map<string, string> | undefined, value: unknown): string {
 }
 
 function formatValue(table: string, field: string, value: unknown, lookups: Lookups | undefined): string {
-  if (value === null || value === undefined || value === '') return 'пусто';
-  if (typeof value === 'boolean') return value ? 'да' : 'нет';
+  if (value === null || value === undefined || value === '') return t('history.emptyValue');
+  if (typeof value === 'boolean') return value ? t('common.yes') : t('common.no');
   const raw = text(value);
   switch (field) {
     case 'person_id':
@@ -82,11 +88,11 @@ function formatValue(table: string, field: string, value: unknown, lookups: Look
     case 'cell_id':
       return lookup(lookups?.cell, value);
     case 'role_key':
-      return lookup(lookups?.role, value);
+      return lookups?.role.get(raw) ?? roleLabel(raw);
     case 'permission_key':
-      return lookup(lookups?.permission, value);
+      return lookups?.permission.get(raw) ?? permissionLabel(raw);
     case 'country_code':
-      return lookup(lookups?.country, value);
+      return lookups?.country.get(raw) ?? countryLabel(raw);
     case 'card_type_id':
     case 'object_card_type_id':
       return lookup(lookups?.cardType, value);
@@ -100,14 +106,14 @@ function formatValue(table: string, field: string, value: unknown, lookups: Look
     case 'created_at':
       return formatDateTime(raw);
     case 'status':
-      return table === 'person' ? (PERSON_STATUS_LABEL as Record<string, string>)[raw] ?? raw : raw;
+      return table === 'person' ? personStatusLabel(raw) : raw;
     case 'category':
-      return (STATUS_CATEGORY_LABEL as Record<string, string>)[raw] ?? raw;
+      return statusCategoryLabel(raw);
     case 'work_class':
-      return (WORK_CLASS_LABEL as Record<string, string>)[raw] ?? raw;
+      return workClassLabel(raw);
     case 'kind':
-      if (table === 'card_type') return (CARD_KIND_LABEL as Record<string, string>)[raw] ?? raw;
-      if (table === 'project') return (PROJECT_KIND_LABEL as Record<string, string>)[raw] ?? raw;
+      if (table === 'card_type') return cardKindLabel(raw);
+      if (table === 'project') return projectKindLabel(raw);
       return raw;
     default:
       return raw;
@@ -152,7 +158,7 @@ function Details({ entry, lookups }: { entry: ChangeLogEntry; lookups: Lookups |
       <ul className="diff">
         {changedFields(oldData, newData).map((field) => (
           <li key={field}>
-            {FIELD_LABEL[field] ?? field}: {formatValue(entry.table_name, field, oldData[field], lookups)} →{' '}
+            {fieldLabel(field)}: {formatValue(entry.table_name, field, oldData[field], lookups)} →{' '}
             {formatValue(entry.table_name, field, newData[field], lookups)}
           </li>
         ))}
@@ -161,14 +167,14 @@ function Details({ entry, lookups }: { entry: ChangeLogEntry; lookups: Lookups |
   );
 }
 
-type Page = { table: string; version: number; entries: ChangeLogEntry[]; hasMore: boolean };
+type LogPage = { table: string; version: number; entries: ChangeLogEntry[]; hasMore: boolean };
 
 export function HistoryScreen() {
   const lookups = useLoad(loadLookups);
   const more = useAction();
   const [table, setTable] = useState('');
   const [version, setVersion] = useState(0);
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<LogPage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -205,27 +211,26 @@ export function HistoryScreen() {
   }
 
   function personName(id: string | null): string {
-    if (!id) return 'система';
+    if (!id) return t('history.system');
     return lookups.data?.person.get(id) ?? id;
   }
 
   return (
-    <section>
-      <div className="section-head">
-        <h2>История</h2>
+    <Page crumbs={[{ label: t('nav.group.admin') }, { label: t('nav.history') }]} title={t('nav.history')}>
+      <div className="toolbar">
         <label className="inline-label">
-          Что
+          <span className="cap">{t('history.filter')}</span>
           <select value={table} onChange={(event) => setTable(event.target.value)}>
-            <option value="">Всё</option>
-            {Object.entries(TABLE_LABEL).map(([key, label]) => (
+            <option value="">{t('history.all')}</option>
+            {LOGGED_TABLES.map((key) => (
               <option key={key} value={key}>
-                {label}
+                {tableLabel(key)}
               </option>
             ))}
           </select>
         </label>
-        <button type="button" className="secondary" onClick={() => setVersion((v) => v + 1)}>
-          Обновить
+        <button type="button" onClick={() => setVersion((v) => v + 1)}>
+          {t('history.refresh')}
         </button>
       </div>
       <ErrorText error={lookups.error} />
@@ -234,47 +239,49 @@ export function HistoryScreen() {
         error ? null : <Loading />
       ) : (
         <>
-          <table className="table history">
-            <thead>
-              <tr>
-                <th>Когда</th>
-                <th>Кто</th>
-                <th>Через</th>
-                <th>Что</th>
-                <th>Действие</th>
-                <th>Подробности</th>
-              </tr>
-            </thead>
-            <tbody>
-              {current.entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="nowrap">{formatDateTime(entry.at)}</td>
-                  <td>{personName(entry.actor_person_id)}</td>
-                  <td>{VIA_LABEL[entry.via] ?? entry.via}</td>
-                  <td>{TABLE_LABEL[entry.table_name] ?? entry.table_name}</td>
-                  <td>{ACTION_LABEL[entry.action] ?? entry.action}</td>
-                  <td>
-                    <Details entry={entry} lookups={lookups.data} />
-                  </td>
-                </tr>
-              ))}
-              {current.entries.length === 0 && (
+          <div className="table-scroll">
+            <table className="table history">
+              <thead>
                 <tr>
-                  <td colSpan={6} className="muted">
-                    Записей нет.
-                  </td>
+                  <th>{t('history.col.when')}</th>
+                  <th>{t('history.col.who')}</th>
+                  <th>{t('history.col.via')}</th>
+                  <th>{t('history.col.what')}</th>
+                  <th>{t('history.col.action')}</th>
+                  <th>{t('history.col.details')}</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {current.entries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="nowrap">{formatDateTime(entry.at)}</td>
+                    <td>{personName(entry.actor_person_id)}</td>
+                    <td>{viaLabel(entry.via)}</td>
+                    <td>{tableLabel(entry.table_name)}</td>
+                    <td>{changeActionLabel(entry.action)}</td>
+                    <td>
+                      <Details entry={entry} lookups={lookups.data} />
+                    </td>
+                  </tr>
+                ))}
+                {current.entries.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      {t('history.empty')}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
           <ErrorText error={more.error} />
           {current.hasMore && (
-            <button type="button" className="secondary" disabled={more.busy} onClick={() => void loadMore()}>
-              Показать ещё
+            <button type="button" disabled={more.busy} onClick={() => void loadMore()}>
+              {t('history.more')}
             </button>
           )}
         </>
       )}
-    </section>
+    </Page>
   );
 }

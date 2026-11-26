@@ -18,7 +18,7 @@ import {
 } from '../api';
 import { errorText } from '../errors';
 import { navigate, useAction, useLoad } from '../hooks';
-import { ASSIGNMENT_STATE_LABEL, PERSON_STATUS_LABEL, formatDate, todayIn } from '../labels';
+import { assignmentStateLabel, personStatusLabel, formatDate, todayIn } from '../labels';
 import type { Person, PersonStatus, RoleAssignment, StaffMe } from '../types';
 import { ErrorText, LoadState, Loading } from '../ui';
 
@@ -183,7 +183,7 @@ function PeopleList({
                   <a href={`#people/${encodeURIComponent(person.id)}`}>{person.display_name}</a>
                 </td>
                 <td>{active.length ? active.map((item) => describeRole(data, item)).join(', ') : '—'}</td>
-                <td>{PERSON_STATUS_LABEL[person.status]}</td>
+                <td>{personStatusLabel(person.status)}</td>
                 <td>
                   {countryName(data, person.country_code)}
                   <span className="muted"> · {person.timezone}</span>
@@ -359,7 +359,7 @@ function PersonCard({
       <div className="section-head">
         <h2>{person.display_name}</h2>
         <span className={person.status === 'former' ? 'badge muted-badge' : 'badge'}>
-          {PERSON_STATUS_LABEL[person.status]}
+          {personStatusLabel(person.status)}
         </span>
         {me.is_founder && !editing && (
           <button type="button" className="secondary" onClick={() => setEditing(true)}>
@@ -497,8 +497,8 @@ function EditPersonForm({
       <label>
         Статус
         <select value={status} onChange={(event) => setStatus(event.target.value as PersonStatus)}>
-          <option value="employee">{PERSON_STATUS_LABEL.employee}</option>
-          <option value="former">{PERSON_STATUS_LABEL.former}</option>
+          <option value="employee">{personStatusLabel("employee")}</option>
+          <option value="former">{personStatusLabel("former")}</option>
         </select>
       </label>
       <div className="form-actions">
@@ -720,7 +720,7 @@ function AssignmentsTable({
               <td>{formatDate(assignment.valid_from)}</td>
               <td>{assignment.valid_to ? formatDate(assignment.valid_to) : 'бессрочно'}</td>
               <td>
-                <span className={`badge state-${assignment.state}`}>{ASSIGNMENT_STATE_LABEL[assignment.state]}</span>
+                <span className={`badge state-${assignment.state}`}>{assignmentStateLabel(assignment.state)}</span>
               </td>
               <td>{assignment.note ?? ''}</td>
               {me.is_founder && (

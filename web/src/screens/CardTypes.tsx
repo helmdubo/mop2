@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { createCardType, listCardTypes, updateCardType } from '../api';
 import { useAction, useLoad } from '../hooks';
-import { CARD_KINDS, CARD_KIND_LABEL, WORK_CLASSES, WORK_CLASS_LABEL } from '../labels';
+import { CARD_KINDS, cardKindLabel, WORK_CLASSES, workClassLabel } from '../labels';
 import type { CardKind, CardType, WorkClass } from '../types';
 import { ArchiveButton, EditableName, ErrorText, LoadState, ShowArchived } from '../ui';
 
@@ -98,7 +98,7 @@ function CardTypesTable({ canEdit, types, reload }: { canEdit: boolean; types: C
                         onChange={(next) => void save(type.id, { kind: next })}
                       />
                     ) : (
-                      CARD_KIND_LABEL[type.kind]
+                      cardKindLabel(type.kind)
                     )}
                   </td>
                   <td>
@@ -109,7 +109,7 @@ function CardTypesTable({ canEdit, types, reload }: { canEdit: boolean; types: C
                         onChange={(next) => void save(type.id, { work_class: next })}
                       />
                     ) : (
-                      WORK_CLASS_LABEL[type.work_class]
+                      workClassLabel(type.work_class)
                     )}
                   </td>
                   {/* Оплачиваемость выводит база из вида работы. */}
@@ -150,7 +150,7 @@ function KindSelect({
     >
       {CARD_KINDS.map((item) => (
         <option key={item} value={item}>
-          {CARD_KIND_LABEL[item]}
+          {cardKindLabel(item)}
         </option>
       ))}
     </select>
@@ -175,7 +175,7 @@ function WorkClassSelect({
     >
       {WORK_CLASSES.map((item) => (
         <option key={item} value={item}>
-          {WORK_CLASS_LABEL[item]}
+          {workClassLabel(item)}
         </option>
       ))}
     </select>

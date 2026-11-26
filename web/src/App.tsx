@@ -2,13 +2,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { fetchWhoAmI, getSession, onAuthChange, signOut } from './api';
 import { useAction, useHashPath, useLoad } from './hooks';
+import { t, type MessageKey } from './i18n';
+import { roleLabel } from './labels';
+import { CardTypesSection } from './screens/CardTypes';
 import { CellsScreen } from './screens/Cells';
-import { DictionariesScreen } from './screens/Dictionaries';
 import { HistoryScreen } from './screens/History';
 import { LoginScreen } from './screens/Login';
 import { MeScreen } from './screens/Me';
 import { PeopleScreen } from './screens/People';
 import { PermissionsScreen } from './screens/Permissions';
+import { PipelinesSection } from './screens/Pipelines';
+import { ProjectsSection } from './screens/Projects';
+import { StatusesSection } from './screens/Statuses';
 import type { StaffMe } from './types';
 import { ErrorText, Loading, TestBanner } from './ui';
 
@@ -64,21 +69,22 @@ function SignOutButton() {
   const action = useAction();
   return (
     <span className="sign-out">
-      <button type="button" className="secondary" disabled={action.busy} onClick={() => void action.run(signOut)}>
-        Выйти
+      <button type="button" disabled={action.busy} onClick={() => void action.run(signOut)}>
+        {t('auth.signOut')}
       </button>
       <ErrorText error={action.error} />
     </span>
   );
 }
 
-// Экран-заглушка вместо приложения: почему веб закрыт и кнопка «Выйти».
+// Экран-заглушка вместо приложения: почему веб закрыт и кнопка «Sign out».
 function Gate({ email, children }: { email: string; children: ReactNode }) {
   return (
     <main className="centered">
-      <section className="card gate-card">
+      <section className="panel gate-card">
+        <div className="brand">{t('app.name')}</div>
         {children}
-        {email && <p className="muted">Вы вошли как {email}</p>}
+        {email && <p className="muted">{t('gate.signedInAs', { email })}</p>}
         <SignOutButton />
       </section>
     </main>
@@ -95,7 +101,7 @@ function SignedIn({ email }: { email: string }) {
           <>
             <ErrorText error={who.error} />
             <button type="button" onClick={who.reload}>
-              Повторить
+              {t('common.retry')}
             </button>
           </>
         ) : (
@@ -109,28 +115,28 @@ function SignedIn({ email }: { email: string }) {
   if (me === null) {
     return (
       <Gate email={email}>
-        <p>База не узнала вход. Выйдите и войдите заново.</p>
+        <p>{t('gate.notRecognized')}</p>
       </Gate>
     );
   }
   if (me.person === null) {
     return (
       <Gate email={email}>
-        <p>Вашей учётной записи нет в MOP. Обратитесь к Founder.</p>
+        <p>{t('gate.notInMop')}</p>
       </Gate>
     );
   }
   if (!me.is_staff) {
     return (
       <Gate email={email}>
-        <p>У вас нет действующей роли в MOP. Обратитесь к Founder.</p>
+        <p>{t('gate.noRole')}</p>
       </Gate>
     );
   }
   if (!me.web_access) {
     return (
       <Gate email={email}>
-        <p>Работа художника идёт в Discord. Веб MOP для художников закрыт.</p>
+        <p>{t('gate.artist')}</p>
       </Gate>
     );
   }
@@ -138,23 +144,84 @@ function SignedIn({ email }: { email: string }) {
   return <Shell me={{ ...me, person: me.person }} refreshMe={who.reload} whoError={who.error} />;
 }
 
-type TabKey = 'me' | 'people' | 'cells' | 'permissions' | 'dictionaries' | 'history';
+type RouteKey =
+  | 'me'
+  | 'people'
+  | 'cells'
+  | 'projects'
+  | 'statuses'
+  | 'card-types'
+  | 'pipelines'
+  | 'permissions'
+  | 'history';
 
-const TABS: { key: TabKey; label: string; founderOnly?: boolean }[] = [
-  { key: 'me', label: 'Кто я' },
-  { key: 'people', label: 'Люди' },
-  { key: 'cells', label: 'Ячейки' },
-  { key: 'permissions', label: 'Права' },
-  { key: 'dictionaries', label: 'Справочники' },
-  // Журнал читает только Founder: так решила база, вкладка лишь не показывается остальным.
-  { key: 'history', label: 'История', founderOnly: true },
+type NavItem = { key: RouteKey; label: MessageKey; founderOnly?: boolean };
+
+const NAV: { group: MessageKey | null; items: NavItem[] }[] = [
+  { group: null, items: [{ key: 'me', label: 'nav.me' }] },
+  {
+    group: 'nav.group.team',
+    items: [
+      { key: 'people', label: 'nav.people' },
+      { key: 'cells', label: 'nav.cells' },
+    ],
+  },
+  {
+    group: 'nav.group.dictionaries',
+    items: [
+      { key: 'projects', label: 'nav.projects' },
+      { key: 'statuses', label: 'nav.statuses' },
+      { key: 'card-types', label: 'nav.cardTypes' },
+      { key: 'pipelines', label: 'nav.pipelines' },
+    ],
+  },
+  {
+    group: 'nav.group.admin',
+    items: [
+      { key: 'permissions', label: 'nav.permissions' },
+      // Журнал читает только Founder: так решила база, пункт лишь не показывается остальным.
+      { key: 'history', label: 'nav.history', founderOnly: true },
+    ],
+  },
 ];
 
+// Какое включённое действие из «кто я» открывает кнопки правки справочника. Это подсказка
+// интерфейса: изменение всё равно проверяет база.
+const DICTIONARY_PERMISSION: Partial<Record<RouteKey, string>> = {
+  statuses: 'edit_dictionaries',
+  'card-types': 'edit_dictionaries',
+  pipelines: 'edit_dictionaries',
+  projects: 'manage_projects',
+};
+
+// Старые адреса '#dictionaries' и '#dictionaries/<раздел>' ведут на новые экраны.
+const LEGACY_DICTIONARY_SECTIONS: readonly string[] = ['statuses', 'card-types', 'pipelines', 'projects'];
+
+function legacyTarget(path: string[]): string | null {
+  if (path[0] !== 'dictionaries') return null;
+  const section = path[1];
+  return section && LEGACY_DICTIONARY_SECTIONS.includes(section) ? section : 'statuses';
+}
+
 function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void; whoError: string | null }) {
-  const path = useHashPath();
-  const tabs = TABS.filter((tab) => !tab.founderOnly || me.is_founder);
-  const current = tabs.find((tab) => tab.key === path[0]) ?? tabs[0];
+  const hashPath = useHashPath();
+  const legacy = legacyTarget(hashPath);
+  const path = legacy ? [legacy] : hashPath;
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (legacy) window.location.replace(`#${legacy}`);
+  }, [legacy]);
+
+  const groups = NAV.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.founderOnly || me.is_founder),
+  })).filter((group) => group.items.length > 0);
+  const allowed = groups.flatMap((group) => group.items);
+  const current = allowed.find((item) => item.key === path[0]) ?? allowed[0];
   const sub = path.slice(1);
+  const permission = current ? DICTIONARY_PERMISSION[current.key] : undefined;
+  const canEdit = permission ? me.permissions.includes(permission) : false;
 
   let screen: ReactNode;
   switch (current?.key) {
@@ -164,11 +231,20 @@ function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void
     case 'cells':
       screen = <CellsScreen me={me} />;
       break;
+    case 'projects':
+      screen = <ProjectsSection canEdit={canEdit} />;
+      break;
+    case 'statuses':
+      screen = <StatusesSection canEdit={canEdit} />;
+      break;
+    case 'card-types':
+      screen = <CardTypesSection canEdit={canEdit} />;
+      break;
+    case 'pipelines':
+      screen = <PipelinesSection canEdit={canEdit} />;
+      break;
     case 'permissions':
       screen = <PermissionsScreen me={me} refreshMe={refreshMe} />;
-      break;
-    case 'dictionaries':
-      screen = <DictionariesScreen me={me} section={sub[0] ?? null} />;
       break;
     case 'history':
       screen = <HistoryScreen />;
@@ -178,28 +254,54 @@ function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void
   }
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <span className="brand">MOP</span>
-        <span className="who">
-          <strong>{me.person.display_name}</strong>
-          {me.roles.map((role) => (
-            <span className="badge" key={`${role.role_key}:${role.cell_id ?? ''}`}>
-              {role.role_name}
-              {role.cell_name ? ` · ${role.cell_name}` : ''}
-            </span>
-          ))}
-        </span>
-        <SignOutButton />
-      </header>
-      <nav className="tabs" aria-label="Разделы">
-        {tabs.map((tab) => (
-          <a key={tab.key} href={`#${tab.key}`} className={tab.key === current?.key ? 'active' : undefined}>
-            {tab.label}
+    <div className={menuOpen ? 'shell menu-open' : 'shell'}>
+      <aside className="sidebar">
+        <div className="sidebar-top">
+          <a className="brand" href="#me">
+            {t('app.name')}
           </a>
-        ))}
-      </nav>
-      <main className="content">
+          <button
+            type="button"
+            className="menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="main-menu"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {t('nav.menu')}
+          </button>
+        </div>
+        <div className="sidebar-menu" id="main-menu">
+          <nav className="nav" aria-label={t('nav.label')}>
+            {groups.map((group) => (
+              <div className="nav-section" key={group.group ?? 'top'}>
+                {group.group && <div className="nav-group cap">{t(group.group)}</div>}
+                {group.items.map((item) => (
+                  <a
+                    key={item.key}
+                    href={`#${item.key}`}
+                    className={item.key === current?.key ? 'active' : undefined}
+                    aria-current={item.key === current?.key ? 'page' : undefined}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {t(item.label)}
+                  </a>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <div className="user">
+            <div className="user-name">{me.person.display_name}</div>
+            {me.roles.map((role) => (
+              <div className="cap" key={`${role.role_key}:${role.cell_id ?? ''}`}>
+                {roleLabel(role.role_key, role.role_name)}
+                {role.cell_name ? ` · ${role.cell_name}` : ''}
+              </div>
+            ))}
+            <SignOutButton />
+          </div>
+        </div>
+      </aside>
+      <main className="main">
         <ErrorText error={whoError} />
         {screen}
       </main>

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { createStatus, listStatuses, updateStatus } from '../api';
 import { useAction, useLoad } from '../hooks';
-import { STATUS_CATEGORIES, STATUS_CATEGORY_LABEL } from '../labels';
+import { STATUS_CATEGORIES, statusCategoryLabel } from '../labels';
 import { moveUpdates, nextPosition } from '../order';
 import type { Status, StatusCategory } from '../types';
 import { ArchiveButton, EditableName, ErrorText, LoadState, MoveButtons, ShowArchived } from '../ui';
@@ -72,7 +72,7 @@ function StatusesList({ canEdit, statuses, reload }: { canEdit: boolean; statuse
           >
             {STATUS_CATEGORIES.map((item) => (
               <option key={item} value={item}>
-                {STATUS_CATEGORY_LABEL[item]}
+                {statusCategoryLabel(item)}
               </option>
             ))}
           </select>
@@ -87,7 +87,7 @@ function StatusesList({ canEdit, statuses, reload }: { canEdit: boolean; statuse
           const list = statuses.filter((status) => status.category === item && (showArchived || !status.is_archived));
           return (
             <div className="card" key={item}>
-              <h4>{STATUS_CATEGORY_LABEL[item]}</h4>
+              <h4>{statusCategoryLabel(item)}</h4>
               {list.length === 0 && <p className="muted">Нет статусов.</p>}
               <ul className="rows">
                 {list.map((status, index) => (

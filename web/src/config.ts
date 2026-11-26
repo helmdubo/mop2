@@ -15,7 +15,7 @@ export type MopEnvironment = {
 
 const TEST: MopEnvironment = {
   name: 'test',
-  label: 'Тестовая база',
+  label: 'Test database',
   supabaseUrl: 'https://bndgsvllvpelswvdrrma.supabase.co',
   publishableKey: 'sb_publishable_M3TSANfYyzMnCig1B9ee6A_VZkgmtFn',
   allowPasswordLogin: true,
@@ -26,7 +26,7 @@ function resolveEnvironment(): MopEnvironment {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
   const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   if (!supabaseUrl || !publishableKey) {
-    throw new Error('Для рабочей сборки нужны VITE_SUPABASE_URL и VITE_SUPABASE_PUBLISHABLE_KEY');
+    throw new Error('A production build needs VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY');
   }
   return { name: 'production', label: '', supabaseUrl, publishableKey, allowPasswordLogin: false };
 }
