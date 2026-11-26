@@ -18,9 +18,20 @@ import {
 } from '../api';
 import { errorText } from '../errors';
 import { navigate, useAction, useLoad } from '../hooks';
-import { assignmentStateLabel, personStatusLabel, formatDate, todayIn } from '../labels';
-import type { Person, PersonStatus, RoleAssignment, StaffMe } from '../types';
-import { ErrorText, LoadState, Loading } from '../ui';
+import { t, tPlural } from '../i18n';
+import {
+  assignmentStateLabel,
+  countryLabel,
+  databaseName,
+  formatDate,
+  personStatusLabel,
+  roleLabel,
+  roleRowLabel,
+  sortCountries,
+  todayIn,
+} from '../labels';
+import type { AssignmentState, Person, PersonStatus, RoleAssignment, StaffMe } from '../types';
+import { Block, DrawerForm, ErrorText, LoadState, Loading, Page, Tag, optional, type Crumb } from '../ui';
 
 async function loadPeople() {
   const [persons, contacts, assignments, cells, roles, countries, timezones] = await Promise.all([
@@ -32,13 +43,16 @@ async function loadPeople() {
     listCountries(),
     listCountryTimezones(),
   ]);
-  return { persons, contacts, assignments, cells, roles, countries, timezones };
+  return { persons, contacts, assignments, cells, roles, countries: sortCountries(countries), timezones };
 }
 
 type PeopleData = Awaited<ReturnType<typeof loadPeople>>;
 
+const PEOPLE_CRUMBS: Crumb[] = [{ label: t('nav.group.team') }, { label: t('nav.people'), href: '#people' }];
+
 function roleName(data: PeopleData, key: string): string {
-  return data.roles.find((role) => role.key === key)?.name_ru ?? key;
+  const role = data.roles.find((item) => item.key === key);
+  return roleLabel(key, role ? databaseName(role, key) : undefined);
 }
 
 function cellName(data: PeopleData, id: string | null): string {
@@ -47,7 +61,10 @@ function cellName(data: PeopleData, id: string | null): string {
 }
 
 function countryName(data: PeopleData, code: string): string {
-  return data.countries.find((country) => country.code === code)?.name_ru ?? code;
+  return countryLabel(
+    code,
+    data.countries.find((country) => country.code === code),
+  );
 }
 
 function zonesOf(data: PeopleData, code: string): string[] {
@@ -56,12 +73,22 @@ function zonesOf(data: PeopleData, code: string): string[] {
 
 function describeRole(data: PeopleData, assignment: RoleAssignment): string {
   const cell = cellName(data, assignment.cell_id);
-  return cell ? `${roleName(data, assignment.role_key)} (${cell})` : roleName(data, assignment.role_key);
+  return cell ? `${roleName(data, assignment.role_key)} · ${cell}` : roleName(data, assignment.role_key);
 }
 
 function emptyToNull(value: string): string | null {
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
+}
+
+const STATE_TONE: Record<AssignmentState, 'ok' | 'warn' | 'neutral'> = {
+  active: 'ok',
+  future: 'warn',
+  ended: 'neutral',
+};
+
+function StatusTag({ status }: { status: PersonStatus }) {
+  return <Tag tone={status === 'former' ? 'neutral' : 'ok'}>{personStatusLabel(status)}</Tag>;
 }
 
 export function PeopleScreen({
@@ -74,9 +101,9 @@ export function PeopleScreen({
   selectedId: string | null;
 }) {
   const people = useLoad(loadPeople);
-  // Предупреждение, которое нужно показать в карточке человека (например, контакты не сохранились).
+  // Предупреждение, которое нужно показать на странице человека (например, контакты не сохранились).
   const [notice, setNotice] = useState<{ personId: string; text: string } | null>(null);
-  // Только что добавленный человек: пока список не перечитан, его карточка показывает «Загрузка…».
+  // Только что добавленный человек: пока список не перечитан, его страница показывает «Loading…».
   const [createdId, setCreatedId] = useState<string | null>(null);
 
   // После изменений людей и ролей «кто я» тоже может измениться: перечитываем и его.
@@ -91,19 +118,23 @@ export function PeopleScreen({
         if (selectedId) {
           const person = data.persons.find((item) => item.id === selectedId);
           return person ? (
-            <>
-              {notice?.personId === person.id && <ErrorText error={notice.text} />}
-              <PersonCard key={person.id} me={me} data={data} person={person} reload={reload} />
-            </>
+            <PersonPage
+              key={person.id}
+              me={me}
+              data={data}
+              person={person}
+              reload={reload}
+              notice={notice?.personId === person.id ? notice.text : null}
+            />
           ) : selectedId === createdId ? (
             <Loading />
           ) : (
-            <section>
+            <Page crumbs={PEOPLE_CRUMBS} title={t('nav.people')}>
+              <p>{t('people.notFound')}</p>
               <p>
-                <a href="#people">← Все люди</a>
+                <a href="#people">← {t('nav.people')}</a>
               </p>
-              <p>Человек не найден.</p>
-            </section>
+            </Page>
           );
         }
         return (
@@ -135,26 +166,29 @@ function PeopleList({
   onCreated: (personId: string, warning: string | null) => void;
 }) {
   const [showFormer, setShowFormer] = useState(false);
+  const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
-  const persons = data.persons.filter((person) => showFormer || person.status !== 'former');
+  const needle = query.trim().toLocaleLowerCase();
+  const persons = data.persons.filter(
+    (person) =>
+      (showFormer || person.status !== 'former') &&
+      (needle === '' || person.display_name.toLocaleLowerCase().includes(needle)),
+  );
 
   return (
-    <section>
-      <div className="section-head">
-        <h2>Люди</h2>
-        <label className="checkbox">
-          <input type="checkbox" checked={showFormer} onChange={(event) => setShowFormer(event.target.checked)} />
-          Показывать бывших
-        </label>
-        {me.is_founder && !adding && (
-          <button type="button" onClick={() => setAdding(true)}>
-            Добавить человека
+    <Page
+      crumbs={[{ label: t('nav.group.team') }, { label: t('nav.people') }]}
+      title={t('nav.people')}
+      action={
+        me.is_founder && (
+          <button type="button" className="primary" onClick={() => setAdding(true)}>
+            {t('people.add')}
           </button>
-        )}
-      </div>
-
+        )
+      }
+    >
       {adding && (
-        <AddPersonForm
+        <AddPersonDrawer
           data={data}
           onCancel={() => setAdding(false)}
           onDone={(personId, warning) => {
@@ -165,42 +199,72 @@ function PeopleList({
         />
       )}
 
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Имя</th>
-            <th>Ячейка и роли</th>
-            <th>Статус</th>
-            <th>Страна и пояс</th>
-          </tr>
-        </thead>
-        <tbody>
-          {persons.map((person) => {
-            const active = data.assignments.filter((item) => item.person_id === person.id && item.state === 'active');
-            return (
-              <tr key={person.id}>
-                <td>
-                  <a href={`#people/${encodeURIComponent(person.id)}`}>{person.display_name}</a>
-                </td>
-                <td>{active.length ? active.map((item) => describeRole(data, item)).join(', ') : '—'}</td>
-                <td>{personStatusLabel(person.status)}</td>
-                <td>
-                  {countryName(data, person.country_code)}
-                  <span className="muted"> · {person.timezone}</span>
+      <div className="toolbar">
+        <input
+          type="search"
+          placeholder={t('people.search')}
+          aria-label={t('people.search')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <label className="checkbox">
+          <input type="checkbox" checked={showFormer} onChange={(event) => setShowFormer(event.target.checked)} />
+          {t('people.showFormer')}
+        </label>
+        <span className="fill" />
+        <span className="cap">{tPlural('common.records', persons.length)}</span>
+      </div>
+
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('people.col.name')}</th>
+              <th>{t('people.col.roles')}</th>
+              <th>{t('people.col.country')}</th>
+              <th>{t('people.col.status')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {persons.map((person) => {
+              const active = data.assignments.filter((item) => item.person_id === person.id && item.state === 'active');
+              return (
+                <tr
+                  key={person.id}
+                  className={person.status === 'former' ? 'clickable dimmed' : 'clickable'}
+                  onClick={() => navigate('people', person.id)}
+                >
+                  <td>
+                    <a href={`#people/${encodeURIComponent(person.id)}`}>{person.display_name}</a>
+                  </td>
+                  <td>
+                    {active.length ? (
+                      active.map((item) => describeRole(data, item)).join(', ')
+                    ) : (
+                      <span className="muted">{t('people.noRole')}</span>
+                    )}
+                  </td>
+                  <td>
+                    {countryName(data, person.country_code)}
+                    <span className="muted"> · {person.timezone}</span>
+                  </td>
+                  <td>
+                    <StatusTag status={person.status} />
+                  </td>
+                </tr>
+              );
+            })}
+            {persons.length === 0 && (
+              <tr>
+                <td colSpan={4} className="muted">
+                  {t('people.empty')}
                 </td>
               </tr>
-            );
-          })}
-          {persons.length === 0 && (
-            <tr>
-              <td colSpan={4} className="muted">
-                Никого нет.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </section>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Page>
   );
 }
 
@@ -220,7 +284,7 @@ function CountryTimezoneFields({
   return (
     <>
       <label>
-        Страна
+        <span>{t('person.country')}</span>
         <select
           required
           value={country}
@@ -230,23 +294,23 @@ function CountryTimezoneFields({
             onChange(code, next.length === 1 ? (next[0] ?? '') : '');
           }}
         >
-          <option value="">Выберите страну</option>
+          <option value="">{t('person.chooseCountry')}</option>
           {data.countries.map((item) => (
             <option key={item.code} value={item.code}>
-              {item.name_ru}
+              {countryLabel(item.code, item)}
             </option>
           ))}
         </select>
       </label>
       <label>
-        Часовой пояс
+        <span>{t('person.timezone')}</span>
         <select
           required
           value={timezone}
           disabled={!country}
           onChange={(event) => onChange(country, event.target.value)}
         >
-          <option value="">Выберите пояс</option>
+          <option value="">{t('person.chooseTimezone')}</option>
           {zones.map((zone) => (
             <option key={zone} value={zone}>
               {zone}
@@ -258,10 +322,7 @@ function CountryTimezoneFields({
   );
 }
 
-const DISCORD_HINT = 'Только цифры, от 17 до 20 знаков: в Discord «Копировать ID пользователя».';
-const EMAIL_HINT = 'Почта Google, с которой человек будет входить в веб.';
-
-function AddPersonForm({
+function AddPersonDrawer({
   data,
   onCancel,
   onDone,
@@ -288,7 +349,7 @@ function AddPersonForm({
         try {
           await createContact(person.id, contact);
         } catch (error) {
-          result.warning = `Человек добавлен, но почта и Discord не сохранены. ${errorText(error)}`;
+          result.warning = t('person.contactWarning', { error: errorText(error) });
         }
       }
     });
@@ -296,11 +357,17 @@ function AddPersonForm({
   }
 
   return (
-    <form className="card form-grid" onSubmit={submit}>
-      <h3>Новый человек</h3>
+    <DrawerForm
+      title={t('person.newTitle')}
+      submitLabel={t('common.add')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
       <label>
-        Имя
-        <input required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
+        <span>{t('person.name')}</span>
+        <input required autoFocus maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
       </label>
       <CountryTimezoneFields
         data={data}
@@ -312,143 +379,127 @@ function AddPersonForm({
         }}
       />
       <label>
-        Почта Google (необязательно)
+        <span>{optional(t('person.email'))}</span>
         <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-        <span className="hint">{EMAIL_HINT}</span>
+        <span className="hint">{t('person.emailHint')}</span>
       </label>
       <label>
-        Discord ID (необязательно)
+        <span>{optional(t('person.discord'))}</span>
         <input inputMode="numeric" value={discord} onChange={(event) => setDiscord(event.target.value)} />
-        <span className="hint">{DISCORD_HINT}</span>
+        <span className="hint">{t('person.discordHint')}</span>
       </label>
-      <div className="form-actions">
-        <button type="submit" disabled={action.busy}>
-          Добавить
-        </button>
-        <button type="button" className="secondary" disabled={action.busy} onClick={onCancel}>
-          Отмена
-        </button>
-      </div>
-      <ErrorText error={action.error} />
-    </form>
+    </DrawerForm>
   );
 }
 
-function PersonCard({
+type PersonDrawer = 'edit' | 'contacts' | 'assign' | null;
+
+function PersonPage({
   me,
   data,
   person,
   reload,
+  notice,
 }: {
   me: StaffMe;
   data: PeopleData;
   person: Person;
   reload: () => void;
+  notice: string | null;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [editingContacts, setEditingContacts] = useState(false);
-  const [assigning, setAssigning] = useState(false);
+  const [drawer, setDrawer] = useState<PersonDrawer>(null);
   const contact = data.contacts.find((item) => item.person_id === person.id);
   const assignments = data.assignments.filter((item) => item.person_id === person.id);
 
-  return (
-    <section>
-      <p>
-        <a href="#people">← Все люди</a>
-      </p>
-      <div className="section-head">
-        <h2>{person.display_name}</h2>
-        <span className={person.status === 'former' ? 'badge muted-badge' : 'badge'}>
-          {personStatusLabel(person.status)}
-        </span>
-        {me.is_founder && !editing && (
-          <button type="button" className="secondary" onClick={() => setEditing(true)}>
-            Изменить
-          </button>
-        )}
-      </div>
+  function done() {
+    setDrawer(null);
+    reload();
+  }
 
-      {editing ? (
-        <EditPersonForm
-          data={data}
-          person={person}
-          onCancel={() => setEditing(false)}
-          onDone={() => {
-            setEditing(false);
-            reload();
-          }}
-        />
-      ) : (
+  return (
+    <Page
+      crumbs={[...PEOPLE_CRUMBS, { label: person.display_name }]}
+      title={person.display_name}
+      tag={<StatusTag status={person.status} />}
+      action={
+        me.is_founder && (
+          <button type="button" onClick={() => setDrawer('edit')}>
+            {t('person.edit')}
+          </button>
+        )
+      }
+    >
+      <ErrorText error={notice} />
+
+      <Block title={t('person.details')}>
         <dl className="facts">
-          <dt>Страна</dt>
+          <dt>{t('person.country')}</dt>
           <dd>{countryName(data, person.country_code)}</dd>
-          <dt>Часовой пояс</dt>
+          <dt>{t('person.timezone')}</dt>
           <dd>{person.timezone}</dd>
         </dl>
-      )}
+      </Block>
 
-      <h3>Контакты</h3>
-      {editingContacts ? (
-        <ContactForm
+      <Block
+        title={t('person.contacts')}
+        actions={
+          me.is_founder && (
+            <button type="button" className="small" onClick={() => setDrawer('contacts')}>
+              {t('person.editContacts')}
+            </button>
+          )
+        }
+      >
+        {contact ? (
+          <dl className="facts">
+            <dt>{t('person.email')}</dt>
+            <dd>{contact.email ?? <span className="muted">{t('person.notSet')}</span>}</dd>
+            <dt>{t('person.discord')}</dt>
+            <dd>{contact.discord_user_id ?? <span className="muted">{t('person.notSet')}</span>}</dd>
+            <dt>{t('person.login')}</dt>
+            <dd>
+              {contact.user_id ? t('person.loginLinked') : <span className="muted">{t('person.loginNotLinked')}</span>}
+            </dd>
+          </dl>
+        ) : (
+          <p className="muted">{me.is_founder ? t('person.contactsEmpty') : t('person.contactsHidden')}</p>
+        )}
+      </Block>
+
+      <Block
+        title={t('roles.title')}
+        actions={
+          me.is_founder && (
+            <button type="button" className="small" onClick={() => setDrawer('assign')}>
+              {t('roles.assign')}
+            </button>
+          )
+        }
+      >
+        <AssignmentsTable me={me} data={data} assignments={assignments} reload={reload} />
+      </Block>
+
+      {drawer === 'edit' && (
+        <EditPersonDrawer data={data} person={person} onCancel={() => setDrawer(null)} onDone={done} />
+      )}
+      {drawer === 'contacts' && (
+        <ContactDrawer
           personId={person.id}
           exists={contact !== undefined}
           email={contact?.email ?? ''}
           discord={contact?.discord_user_id ?? ''}
-          onCancel={() => setEditingContacts(false)}
-          onDone={() => {
-            setEditingContacts(false);
-            reload();
-          }}
-        />
-      ) : (
-        <>
-          {contact ? (
-            <dl className="facts">
-              <dt>Почта Google</dt>
-              <dd>{contact.email ?? <span className="muted">не указана</span>}</dd>
-              <dt>Discord ID</dt>
-              <dd>{contact.discord_user_id ?? <span className="muted">не указан</span>}</dd>
-              <dt>Вход в веб</dt>
-              <dd>{contact.user_id ? 'привязан' : <span className="muted">не привязан</span>}</dd>
-            </dl>
-          ) : (
-            <p className="muted">
-              {me.is_founder ? 'Почта и Discord не указаны.' : 'Почту и Discord видят только Founder и сам человек.'}
-            </p>
-          )}
-          {me.is_founder && (
-            <button type="button" className="secondary" onClick={() => setEditingContacts(true)}>
-              Изменить почту и Discord
-            </button>
-          )}
-        </>
-      )}
-
-      <div className="section-head">
-        <h3>Роли</h3>
-        {me.is_founder && !assigning && (
-          <button type="button" onClick={() => setAssigning(true)}>
-            Назначить роль
-          </button>
-        )}
-      </div>
-      {assigning && (
-        <AssignRoleForm
-          data={data}
-          personId={person.id}
-          onCancel={() => setAssigning(false)}
-          onDone={() => {
-            setAssigning(false);
-            reload();
-          }}
+          onCancel={() => setDrawer(null)}
+          onDone={done}
         />
       )}
-      <AssignmentsTable me={me} data={data} assignments={assignments} reload={reload} />
-    </section>
+      {drawer === 'assign' && (
+        <AssignRoleDrawer data={data} personId={person.id} onCancel={() => setDrawer(null)} onDone={done} />
+      )}
+    </Page>
   );
 }
 
-function EditPersonForm({
+function EditPersonDrawer({
   data,
   person,
   onCancel,
@@ -480,10 +531,17 @@ function EditPersonForm({
   }
 
   return (
-    <form className="card form-grid" onSubmit={submit}>
+    <DrawerForm
+      title={t('person.editTitle')}
+      submitLabel={t('common.save')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
       <label>
-        Имя
-        <input required maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
+        <span>{t('person.name')}</span>
+        <input required autoFocus maxLength={200} value={name} onChange={(event) => setName(event.target.value)} />
       </label>
       <CountryTimezoneFields
         data={data}
@@ -495,26 +553,17 @@ function EditPersonForm({
         }}
       />
       <label>
-        Статус
+        <span>{t('person.status')}</span>
         <select value={status} onChange={(event) => setStatus(event.target.value as PersonStatus)}>
-          <option value="employee">{personStatusLabel("employee")}</option>
-          <option value="former">{personStatusLabel("former")}</option>
+          <option value="employee">{personStatusLabel('employee')}</option>
+          <option value="former">{personStatusLabel('former')}</option>
         </select>
       </label>
-      <div className="form-actions">
-        <button type="submit" disabled={action.busy}>
-          Сохранить
-        </button>
-        <button type="button" className="secondary" disabled={action.busy} onClick={onCancel}>
-          Отмена
-        </button>
-      </div>
-      <ErrorText error={action.error} />
-    </form>
+    </DrawerForm>
   );
 }
 
-function ContactForm({
+function ContactDrawer({
   personId,
   exists,
   email: initialEmail,
@@ -541,33 +590,31 @@ function ContactForm({
   }
 
   return (
-    <form className="card form-grid" onSubmit={submit}>
+    <DrawerForm
+      title={t('person.contactsTitle')}
+      submitLabel={t('common.save')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
       <label>
-        Почта Google
-        <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        <span>{t('person.email')}</span>
+        <input type="email" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} />
         <span className="hint">
-          {EMAIL_HINT} Если почту сменить, прежний вход отвяжется: человек войдёт заново через Google с новой почтой.
+          {t('person.emailHint')} {t('person.emailChangeHint')}
         </span>
       </label>
       <label>
-        Discord ID
+        <span>{t('person.discord')}</span>
         <input inputMode="numeric" value={discord} onChange={(event) => setDiscord(event.target.value)} />
-        <span className="hint">{DISCORD_HINT}</span>
+        <span className="hint">{t('person.discordHint')}</span>
       </label>
-      <div className="form-actions">
-        <button type="submit" disabled={action.busy}>
-          Сохранить
-        </button>
-        <button type="button" className="secondary" disabled={action.busy} onClick={onCancel}>
-          Отмена
-        </button>
-      </div>
-      <ErrorText error={action.error} />
-    </form>
+    </DrawerForm>
   );
 }
 
-function AssignRoleForm({
+function AssignRoleDrawer({
   data,
   personId,
   onCancel,
@@ -606,11 +653,19 @@ function AssignRoleForm({
   }
 
   return (
-    <form className="card form-grid" onSubmit={submit}>
+    <DrawerForm
+      title={t('roles.assign')}
+      submitLabel={t('roles.assign')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
       <label>
-        Роль
+        <span>{t('roles.role')}</span>
         <select
           required
+          autoFocus
           value={roleKey}
           onChange={(event) => {
             const next = data.roles.find((item) => item.key === event.target.value);
@@ -618,19 +673,19 @@ function AssignRoleForm({
             if (!next?.is_cell_role) setCellId('');
           }}
         >
-          <option value="">Выберите роль</option>
+          <option value="">{t('roles.chooseRole')}</option>
           {data.roles.map((item) => (
             <option key={item.key} value={item.key}>
-              {item.name_ru}
+              {roleRowLabel(item)}
             </option>
           ))}
         </select>
       </label>
       {needsCell && (
         <label>
-          Ячейка
+          <span>{t('roles.cell')}</span>
           <select required value={cellId} onChange={(event) => setCellId(event.target.value)}>
-            <option value="">Выберите ячейку</option>
+            <option value="">{t('roles.chooseCell')}</option>
             {cells.map((cell) => (
               <option key={cell.id} value={cell.id}>
                 {cell.name}
@@ -640,28 +695,59 @@ function AssignRoleForm({
         </label>
       )}
       <label>
-        Начало
+        <span>{t('roles.from')}</span>
         <input type="date" required value={validFrom} onChange={(event) => setValidFrom(event.target.value)} />
       </label>
       <label>
-        Последний день (необязательно)
+        <span>{optional(t('roles.to'))}</span>
         <input type="date" value={validTo} onChange={(event) => setValidTo(event.target.value)} />
-        <span className="hint">Роль действует по этот день включительно. Пусто — бессрочно.</span>
+        <span className="hint">{t('roles.toHint')}</span>
       </label>
-      <label className="wide-field">
-        Примечание (необязательно)
+      <label>
+        <span>{optional(t('roles.note'))}</span>
         <input maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
       </label>
-      <div className="form-actions">
-        <button type="submit" disabled={action.busy}>
-          Назначить
-        </button>
-        <button type="button" className="secondary" disabled={action.busy} onClick={onCancel}>
-          Отмена
-        </button>
-      </div>
-      <ErrorText error={action.error} />
-    </form>
+    </DrawerForm>
+  );
+}
+
+function CloseRoleDrawer({
+  label,
+  assignmentId,
+  initialDate,
+  onCancel,
+  onDone,
+}: {
+  label: string;
+  assignmentId: string;
+  initialDate: string;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const action = useAction();
+  const [date, setDate] = useState(initialDate);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => setAssignmentEnd(assignmentId, date))) onDone();
+  }
+
+  return (
+    <DrawerForm
+      title={t('roles.close')}
+      submitLabel={t('common.save')}
+      busy={action.busy}
+      error={action.error}
+      onSubmit={submit}
+      onCancel={onCancel}
+    >
+      <p>{label}</p>
+      <label>
+        <span>{t('roles.to')}</span>
+        <input type="date" required autoFocus value={date} onChange={(event) => setDate(event.target.value)} />
+        <span className="hint">{t('roles.closeHint')}</span>
+      </label>
+    </DrawerForm>
   );
 }
 
@@ -677,113 +763,90 @@ function AssignmentsTable({
   reload: () => void;
 }) {
   const action = useAction();
-  const [closing, setClosing] = useState<{ id: string; date: string } | null>(null);
+  const [closing, setClosing] = useState<RoleAssignment | null>(null);
 
-  if (assignments.length === 0) return <p className="muted">Ролей нет.</p>;
-
-  async function saveEnd(event: FormEvent) {
-    event.preventDefault();
-    if (!closing) return;
-    const { id, date } = closing;
-    if (await action.run(() => setAssignmentEnd(id, date))) {
-      setClosing(null);
-      reload();
-    }
-  }
+  if (assignments.length === 0) return <p className="muted">{t('roles.empty')}</p>;
 
   async function remove(assignment: RoleAssignment) {
     const label = describeRole(data, assignment);
-    if (!window.confirm(`Удалить роль «${label}», которая ещё не началась?`)) return;
+    if (!window.confirm(t('roles.deleteConfirm', { role: label }))) return;
     if (await action.run(() => deleteAssignment(assignment.id))) reload();
   }
 
   return (
     <>
       <ErrorText error={action.error} />
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Роль</th>
-            <th>Ячейка</th>
-            <th>Начало</th>
-            <th>Последний день</th>
-            <th>Состояние</th>
-            <th>Примечание</th>
-            {me.is_founder && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {assignments.map((assignment) => (
-            <tr key={assignment.id} className={assignment.state === 'ended' ? 'dimmed' : undefined}>
-              <td>{roleName(data, assignment.role_key)}</td>
-              <td>{cellName(data, assignment.cell_id) || '—'}</td>
-              <td>{formatDate(assignment.valid_from)}</td>
-              <td>{assignment.valid_to ? formatDate(assignment.valid_to) : 'бессрочно'}</td>
-              <td>
-                <span className={`badge state-${assignment.state}`}>{assignmentStateLabel(assignment.state)}</span>
-              </td>
-              <td>{assignment.note ?? ''}</td>
-              {me.is_founder && (
-                <td className="actions">
-                  {closing?.id === assignment.id ? (
-                    <form className="inline-form" onSubmit={saveEnd}>
-                      <label className="inline-label">
-                        Последний день
-                        <input
-                          type="date"
-                          required
-                          value={closing.date}
-                          onChange={(event) => setClosing({ id: assignment.id, date: event.target.value })}
-                        />
-                      </label>
-                      <button type="submit" disabled={action.busy}>
-                        Сохранить
-                      </button>
+      <div className="table-scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t('roles.role')}</th>
+              <th>{t('roles.cell')}</th>
+              <th>{t('roles.from')}</th>
+              <th>{t('roles.to')}</th>
+              <th>{t('roles.state')}</th>
+              <th>{t('roles.note')}</th>
+              {me.is_founder && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {assignments.map((assignment) => (
+              <tr key={assignment.id} className={assignment.state === 'ended' ? 'dimmed' : undefined}>
+                <td>{roleName(data, assignment.role_key)}</td>
+                <td>{cellName(data, assignment.cell_id) || t('common.dash')}</td>
+                <td className="nowrap">{formatDate(assignment.valid_from)}</td>
+                <td className="nowrap">
+                  {assignment.valid_to ? formatDate(assignment.valid_to) : t('roles.openEnded')}
+                </td>
+                <td>
+                  <Tag tone={STATE_TONE[assignment.state]}>{assignmentStateLabel(assignment.state)}</Tag>
+                </td>
+                <td>{assignment.note ?? ''}</td>
+                {me.is_founder && (
+                  <td className="actions">
+                    {assignment.state === 'active' && (
                       <button
                         type="button"
-                        className="secondary"
+                        className="small"
                         disabled={action.busy}
-                        onClick={() => setClosing(null)}
+                        onClick={() => {
+                          action.clear();
+                          setClosing(assignment);
+                        }}
                       >
-                        Отмена
+                        {t('roles.close')}
                       </button>
-                    </form>
-                  ) : (
-                    <>
-                      {assignment.state === 'active' && (
-                        <button
-                          type="button"
-                          className="secondary small"
-                          disabled={action.busy}
-                          onClick={() => {
-                            action.clear();
-                            setClosing({
-                              id: assignment.id,
-                              date: todayIn(data.persons.find((item) => item.id === assignment.person_id)?.timezone),
-                            });
-                          }}
-                        >
-                          Закрыть роль
-                        </button>
-                      )}
-                      {assignment.state === 'future' && (
-                        <button
-                          type="button"
-                          className="danger small"
-                          disabled={action.busy}
-                          onClick={() => void remove(assignment)}
-                        >
-                          Удалить
-                        </button>
-                      )}
-                    </>
-                  )}
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                    )}
+                    {assignment.state === 'future' && (
+                      <button
+                        type="button"
+                        className="danger small"
+                        disabled={action.busy}
+                        onClick={() => void remove(assignment)}
+                      >
+                        {t('roles.delete')}
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {closing && (
+        <CloseRoleDrawer
+          key={closing.id}
+          label={describeRole(data, closing)}
+          assignmentId={closing.id}
+          initialDate={todayIn(data.persons.find((item) => item.id === closing.person_id)?.timezone)}
+          onCancel={() => setClosing(null)}
+          onDone={() => {
+            setClosing(null);
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }
