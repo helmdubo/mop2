@@ -31,6 +31,18 @@ export default [
       reportUnusedDisableDirectives: 'error',
     },
   },
+  ...tseslint.configs.recommended.map((config) => ({ ...config, files: ['bot/**/*.ts'] })),
+  {
+    files: ['bot/**/*.ts'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: { ...globals.node },
+    },
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error',
+    },
+  },
   ...tseslint.configs.recommended.map((config) => ({ ...config, files: ['web/**/*.{ts,tsx}'] })),
   {
     files: ['web/**/*.{ts,tsx}'],

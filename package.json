@@ -10,8 +10,10 @@
     "prepare": "node tools/setup/git-hooks.mjs",
     "repo-rules": "node tools/checks/repo-rules.mjs",
     "lint": "eslint .",
-    "test": "node --test \"tools/**/*.test.mjs\"",
-    "typecheck": "npm run typecheck -w web"
+    "test": "node --test \"tools/**/*.test.mjs\" && npm test -w bot",
+    "typecheck": "npm run typecheck -w web && npm run typecheck -w bot",
+    "bot:register": "npm run register -w bot",
+    "bot:start": "npm run start -w bot"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -22,6 +24,7 @@
     "typescript-eslint": "8.74.0"
   },
   "workspaces": [
-    "web"
+    "web",
+    "bot"
   ]
 }
