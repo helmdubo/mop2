@@ -1,139 +1,122 @@
-// Русские подписи для значений из базы и форматирование дат для показа.
+// Подписи для значений из базы и даты для показа. Подпись берётся из словаря по коду; название
+// из базы — только запасное (так подпишутся и будущие роли, которые заведёт Founder).
+import { compareText, formatDate, regionName, t, tOr } from './i18n';
 import type {
   AssignmentState,
   CardKind,
-  ChangeAction,
-  ChangeVia,
+  Country,
+  Permission,
   PersonStatus,
   ProjectKind,
+  Role,
   StatusCategory,
   WorkClass,
 } from './types';
 
-export const PERSON_STATUS_LABEL: Record<PersonStatus, string> = {
-  employee: 'Работает',
-  former: 'Больше не работает',
-};
+export { formatDate, formatDateTime } from './i18n';
 
-export const ASSIGNMENT_STATE_LABEL: Record<AssignmentState, string> = {
-  active: 'Действует',
-  ended: 'Закончилась',
-  future: 'Начнётся',
-};
+// Запасное название и описание строки role, permission или country.
+// Убрать поддержку `*_ru` после слияния ветки feature/english-interface: до него в тестовой базе
+// столбцы ещё называются name_ru и description_ru.
+type DatabaseNamed = { name?: string | null; name_ru?: string | null };
+type DatabaseDescribed = { description?: string | null; description_ru?: string | null };
+
+export function databaseName(row: DatabaseNamed | undefined, key: string): string {
+  return row?.name ?? row?.name_ru ?? key;
+}
+
+export function databaseDescription(row: DatabaseDescribed | undefined): string {
+  return row?.description ?? row?.description_ru ?? '';
+}
+
+// Подпись роли по ключу; fallback — название из базы (например, role_name из «кто я»).
+export function roleLabel(key: string, fallback?: string): string {
+  return tOr(`role.${key}`, fallback || key);
+}
+
+export function roleRowLabel(role: Role): string {
+  return roleLabel(role.key, databaseName(role, role.key));
+}
+
+export function permissionLabel(key: string, row?: Permission): string {
+  return tOr(`permission.${key}.name`, databaseName(row, key));
+}
+
+export function permissionDescription(key: string, row?: Permission): string {
+  return tOr(`permission.${key}.description`, databaseDescription(row));
+}
+
+export function countryLabel(code: string, row?: Country): string {
+  return regionName(code) ?? databaseName(row, code);
+}
+
+// Страны по показанному названию.
+export function sortCountries(countries: readonly Country[]): Country[] {
+  return [...countries].sort((a, b) => compareText(countryLabel(a.code, a), countryLabel(b.code, b)));
+}
+
+export function personStatusLabel(value: PersonStatus | string): string {
+  return tOr(`personStatus.${value}`, value);
+}
+
+export function assignmentStateLabel(value: AssignmentState | string): string {
+  return tOr(`assignmentState.${value}`, value);
+}
 
 export const STATUS_CATEGORIES: readonly StatusCategory[] = ['queue', 'work', 'review', 'done'];
 
-export const STATUS_CATEGORY_LABEL: Record<StatusCategory, string> = {
-  queue: 'Очередь',
-  work: 'Работа',
-  review: 'Ревью',
-  done: 'Готово',
-};
+export function statusCategoryLabel(value: StatusCategory | string): string {
+  return tOr(`statusCategory.${value}`, value);
+}
 
 export const CARD_KINDS: readonly CardKind[] = ['object', 'stage', 'task'];
 
-export const CARD_KIND_LABEL: Record<CardKind, string> = {
-  object: 'Объект',
-  stage: 'Стадия',
-  task: 'Задача',
-};
+export function cardKindLabel(value: CardKind | string): string {
+  return tOr(`cardKind.${value}`, value);
+}
 
 export const WORK_CLASSES: readonly WorkClass[] = ['delivery', 'project_overhead', 'internal'];
 
-export const WORK_CLASS_LABEL: Record<WorkClass, string> = {
-  delivery: 'Delivery — оплачивает клиент',
-  project_overhead: 'Накладные проекта',
-  internal: 'Внутренняя работа студии',
-};
+export function workClassLabel(value: WorkClass | string): string {
+  return tOr(`workClass.${value}`, value);
+}
 
 export const PROJECT_KINDS: readonly ProjectKind[] = ['client', 'internal'];
 
-export const PROJECT_KIND_LABEL: Record<ProjectKind, string> = {
-  client: 'Клиентский',
-  internal: 'Внутренний',
-};
-
-export const VIA_LABEL: Record<ChangeVia, string> = {
-  web: 'веб',
-  bot: 'бот',
-  system: 'система',
-};
-
-export const ACTION_LABEL: Record<ChangeAction, string> = {
-  insert: 'добавлено',
-  update: 'изменено',
-  delete: 'удалено',
-};
-
-// Таблицы, которые пишутся в журнал изменений.
-export const TABLE_LABEL: Record<string, string> = {
-  person: 'Человек',
-  person_contact: 'Контакты',
-  bot_account: 'Учётная запись бота',
-  cell: 'Ячейка',
-  role_assignment: 'Роль человека',
-  role_permission: 'Права роли',
-  project: 'Проект',
-  lane: 'Тема',
-  status: 'Статус',
-  card_type: 'Тип карточки',
-  pipeline: 'Пайплайн',
-  pipeline_stage: 'Стадия пайплайна',
-};
-
-export const FIELD_LABEL: Record<string, string> = {
-  id: 'Код',
-  name: 'Название',
-  display_name: 'Имя',
-  status: 'Статус',
-  country_code: 'Страна',
-  timezone: 'Часовой пояс',
-  email: 'Почта',
-  discord_user_id: 'Discord ID',
-  user_id: 'Учётная запись входа',
-  person_id: 'Человек',
-  role_key: 'Роль',
-  cell_id: 'Ячейка',
-  valid_from: 'Начало',
-  valid_to: 'Последний день',
-  note: 'Примечание',
-  permission_key: 'Действие',
-  enabled: 'Включено',
-  project_id: 'Проект',
-  kind: 'Вид',
-  position: 'Порядок',
-  is_archived: 'В архиве',
-  category: 'Категория',
-  work_class: 'Вид работы',
-  is_billable: 'Оплачивает клиент',
-  object_card_type_id: 'Тип-оболочка',
-  object_kind: 'Вид оболочки',
-  pipeline_id: 'Пайплайн',
-  card_type_id: 'Тип карточки',
-  stage_kind: 'Вид стадии',
-  is_default: 'По умолчанию',
-  created_at: 'Создано',
-};
-
-// 'ГГГГ-ММ-ДД' → 'ДД.ММ.ГГГГ'. Дата без времени не проходит через Date, чтобы не сдвинуться на день.
-export function formatDate(value: string | null | undefined): string {
-  if (!value) return '';
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (!match) return value;
-  return `${match[3]}.${match[2]}.${match[1]}`;
+export function projectKindLabel(value: ProjectKind | string): string {
+  return tOr(`projectKind.${value}`, value);
 }
 
-// Момент времени из базы → локальное время браузера.
-export function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('ru-RU', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+export function viaLabel(value: string): string {
+  return tOr(`via.${value}`, value);
+}
+
+export function changeActionLabel(value: string): string {
+  return tOr(`changeAction.${value}`, value);
+}
+
+// Таблицы, которые пишутся в журнал изменений (порядок — как в фильтре «History»).
+export const LOGGED_TABLES: readonly string[] = [
+  'person',
+  'person_contact',
+  'bot_account',
+  'cell',
+  'role_assignment',
+  'role_permission',
+  'project',
+  'lane',
+  'status',
+  'card_type',
+  'pipeline',
+  'pipeline_stage',
+];
+
+export function tableLabel(value: string): string {
+  return tOr(`table.${value}`, value);
+}
+
+export function fieldLabel(value: string): string {
+  return tOr(`field.${value}`, value);
 }
 
 // Сегодняшняя дата браузера как 'ГГГГ-ММ-ДД' (по местному времени, а не UTC).
@@ -158,8 +141,9 @@ export function todayIn(timeZone: string | undefined): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
-// Срок роли: «с 01.12.2026 по 31.12.2026» или «с 01.12.2026, бессрочно».
-// valid_to — последний день действия включительно.
+// Срок роли. valid_to — последний день действия включительно.
 export function formatPeriod(validFrom: string, validTo: string | null): string {
-  return validTo ? `с ${formatDate(validFrom)} по ${formatDate(validTo)}` : `с ${formatDate(validFrom)}, бессрочно`;
+  return validTo
+    ? t('period.closed', { from: formatDate(validFrom), to: formatDate(validTo) })
+    : t('period.open', { from: formatDate(validFrom) });
 }

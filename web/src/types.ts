@@ -32,9 +32,12 @@ export type WhoAmI = {
 // Ответ «кто я» человека, которого пустили в веб (человек в MOP найден).
 export type StaffMe = WhoAmI & { person: WhoAmIPerson };
 
+// name и description — запасные название и описание по-английски; подпись берётся из словаря по
+// ключу. name_ru и description_ru — прежние имена столбцов, пока ветка не слита (см. labels.ts).
 export type Role = {
   key: string;
-  name_ru: string;
+  name?: string;
+  name_ru?: string;
   is_cell_role: boolean;
   bot_allowed: boolean;
   web_allowed: boolean;
@@ -43,8 +46,10 @@ export type Role = {
 
 export type Permission = {
   key: string;
-  name_ru: string;
-  description_ru: string;
+  name?: string;
+  name_ru?: string;
+  description?: string;
+  description_ru?: string;
   position: number;
 };
 
@@ -56,7 +61,8 @@ export type RolePermission = {
 
 export type Country = {
   code: string;
-  name_ru: string;
+  name?: string;
+  name_ru?: string;
 };
 
 export type CountryTimezone = {

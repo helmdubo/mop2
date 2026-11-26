@@ -129,7 +129,8 @@ export function setRolePermission(roleKey: string, permissionKey: string, enable
 }
 
 export function listCountries(): Promise<Country[]> {
-  return rows<Country>(supabase.from('country').select('*').order('name_ru'));
+  // Порядок — на клиенте, по показанному названию (labels.ts: sortCountries).
+  return rows<Country>(supabase.from('country').select('*'));
 }
 
 export function listCountryTimezones(): Promise<CountryTimezone[]> {

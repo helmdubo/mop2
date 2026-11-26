@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { signInWithGoogle, signInWithPassword } from '../api';
 import { environment } from '../config';
 import { useAction } from '../hooks';
+import { t } from '../i18n';
 import { ErrorText } from '../ui';
 
 // Ошибка, с которой Google или Supabase вернули человека на сайт после входа.
@@ -11,7 +12,7 @@ function readReturnError(): string | null {
   const description = query.get('error_description') ?? hash.get('error_description');
   const code = query.get('error') ?? hash.get('error');
   if (!description && !code) return null;
-  return `Вход через Google не удался: ${description ?? code}`;
+  return t('login.googleFailed', { reason: description ?? code ?? '' });
 }
 
 export function LoginScreen() {
@@ -28,25 +29,25 @@ export function LoginScreen() {
 
   return (
     <main className="centered">
-      <section className="card login-card">
-        <h1>MOP</h1>
-        <p className="muted">Вход для лидов, PM и Founder</p>
+      <section className="panel login-card">
+        <h1 className="brand">{t('app.name')}</h1>
+        <p className="muted">{t('login.subtitle')}</p>
         <button
           type="button"
           className="primary wide"
           disabled={google.busy}
           onClick={() => void google.run(signInWithGoogle)}
         >
-          Войти через Google
+          {t('login.google')}
         </button>
         <ErrorText error={google.error ?? returnError} />
 
         {environment.allowPasswordLogin && (
           <details className="test-accounts">
-            <summary>Тестовые учётные записи</summary>
+            <summary>{t('login.testAccounts')}</summary>
             <form className="stack" onSubmit={submitPassword}>
               <label>
-                Почта
+                <span className="field-label">{t('login.email')}</span>
                 <input
                   type="email"
                   autoComplete="username"
@@ -56,7 +57,7 @@ export function LoginScreen() {
                 />
               </label>
               <label>
-                Пароль
+                <span className="field-label">{t('login.password')}</span>
                 <input
                   type="password"
                   autoComplete="current-password"
@@ -66,12 +67,9 @@ export function LoginScreen() {
                 />
               </label>
               <button type="submit" disabled={password.busy}>
-                Войти
+                {t('login.submit')}
               </button>
-              <p className="hint">
-                founder@mop.example, pm@mop.example, teamlead@mop.example, celllead@mop.example,
-                artist@mop.example; пароль знает Founder
-              </p>
+              <p className="hint">{t('login.testHint')}</p>
             </form>
             <ErrorText error={password.error} />
           </details>
