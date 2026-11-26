@@ -16,6 +16,8 @@ import {
   verdictBotFounder,
   verdictWebIgnoresHeader,
   formatLine,
+  summarize,
+  NOT_PROVEN_LINE,
 } from './gateway-check.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -54,9 +56,12 @@ test('a: бот не записан в bot_account — не путается с 
   assert.doesNotMatch(verdict.reason, /did not reach/);
 });
 
-test('a: не тот человек или нет роли художника — не проходит', () => {
+test('a: не тот человек — не проходит', () => {
   assert.equal(verdictBotArtist(ok({ via: 'bot', person: person(OTHER_PERSON_ID), roles: [artistRole] })).ok, false);
-  assert.equal(verdictBotArtist(ok({ via: 'bot', person: person(ARTIST_PERSON_ID), roles: [] })).ok, false);
+});
+
+test('a: художник без действующей роли — проходит: заголовок дошёл, роль к шлюзу не относится', () => {
+  assert.deepEqual(verdictBotArtist(ok({ via: 'bot', person: person(ARTIST_PERSON_ID), roles: [] })), { ok: true });
 });
 
 test('a: ошибка HTTP и пустой ответ — не проходит и не падает', () => {
@@ -78,9 +83,39 @@ test('c: бот с заголовком Founder — человек найден,
   const good = { via: 'bot', person: person(FOUNDER_PERSON_ID), roles: [], is_founder: false, is_staff: false };
   assert.deepEqual(verdictBotFounder(ok(good)), { ok: true });
   assert.equal(verdictBotFounder(ok({ ...good, roles: [{ role_key: 'founder' }] })).ok, false);
+  assert.equal(verdictBotFounder(ok({ ...good, roles: [artistRole, { role_key: 'founder' }] })).ok, false);
   assert.equal(verdictBotFounder(ok({ ...good, is_founder: true })).ok, false);
-  assert.equal(verdictBotFounder(ok({ ...good, is_staff: true })).ok, false);
   assert.equal(verdictBotFounder(ok({ ...good, person: person(OTHER_PERSON_ID) })).ok, false);
+});
+
+test('c: Founder, у которого есть ещё и роль художника, — проходит', () => {
+  const both = { via: 'bot', person: person(FOUNDER_PERSON_ID), roles: [artistRole], is_founder: false, is_staff: true };
+  assert.deepEqual(verdictBotFounder(ok(both)), { ok: true });
+});
+
+test('итог: шлюз отбросил заголовок, Discord художника и Founder пусты — не зелёный', () => {
+  const skipped = { skip: true, reason: 'MOP_CHECK_ARTIST_DISCORD_ID is empty' };
+  const summary = summarize({
+    [CHECKS.botArtist]: skipped,
+    [CHECKS.botNoHeader]: { ok: true },
+    [CHECKS.botFounder]: { skip: true, reason: 'MOP_CHECK_FOUNDER_DISCORD_ID is empty' },
+    [CHECKS.webIgnoresHeader]: { ok: true },
+  });
+  assert.equal(summary.exitCode, 1);
+  assert.deepEqual(summary.lines, [NOT_PROVEN_LINE]);
+  assert.match(NOT_PROVEN_LINE, /NOT proven/i);
+  assert.doesNotMatch(NOT_PROVEN_LINE, /[0-9]{10,}/);
+});
+
+test('итог: зелёный, только если a или c прошла и ничего не упало', () => {
+  const passed = { ok: true };
+  const skipped = { skip: true, reason: 'empty' };
+  const failed = { ok: false, reason: 'HTTP 500' };
+  assert.deepEqual(summarize({ [CHECKS.botArtist]: passed, [CHECKS.botFounder]: skipped }), { exitCode: 0, lines: [] });
+  assert.deepEqual(summarize({ [CHECKS.botArtist]: skipped, [CHECKS.botFounder]: passed }), { exitCode: 0, lines: [] });
+  assert.equal(summarize({ [CHECKS.botArtist]: passed, [CHECKS.botNoHeader]: failed }).exitCode, 1);
+  assert.equal(summarize({ [CHECKS.botArtist]: failed, [CHECKS.botFounder]: failed }).exitCode, 1);
+  assert.deepEqual(summarize({}).lines, [NOT_PROVEN_LINE]);
 });
 
 test('c: без найденного человека не проходит — иначе прошла бы и без заголовка', () => {

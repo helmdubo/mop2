@@ -39,14 +39,21 @@ begin
 end
 $$;
 
--- Записывает учётную запись бота в bot_account. Если учётной записи нет (секрет не задан), не
--- добавляет ничего.
+-- Записывает учётную запись бота в bot_account, только если задача в этом запуске получила пароль
+-- бота: она передаёт psql -v bot_enabled=1. По умолчанию выключено. Если учётной записи нет, не
+-- добавляет ничего. Без пароля ничего и не удаляет: бот, записанный раньше, остаётся.
+\if :{?bot_enabled}
+\else
+\set bot_enabled 0
+\endif
+\if :bot_enabled
 insert into public.bot_account (user_id, name)
 select u.id, 'Test bot'
 from auth.users u
 where lower(u.email) = 'bot@mop.example'
   and u.email_confirmed_at is not null
 on conflict do nothing;
+\endif
 
 select exists (
   select 1

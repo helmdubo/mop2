@@ -97,48 +97,55 @@ async function findUserByEmail(secretKey, email) {
   return null;
 }
 
-async function main() {
-  const secretKey = process.env.MOP_TEST_SECRET_KEY;
-  const password = process.env.MOP_TEST_USERS_PASSWORD;
-  const botPassword = process.env.MOP_TEST_BOT_PASSWORD;
-  const problems = [
-    checkSecretKey(secretKey),
-    checkPassword(password),
-    checkBotPassword(botPassword, password),
-  ].filter(Boolean);
+// Весь ход загрузки. api и out подменяются в тестах; возвращает код выхода.
+// Сначала пять тестовых учётных записей, как раньше, и только потом бот: плохой пароль бота не
+// мешает завести тестовые учётные записи, но всё равно даёт код выхода 1.
+export async function run(env, api = { findUserByEmail, admin }, out = process) {
+  const secretKey = env.MOP_TEST_SECRET_KEY;
+  const password = env.MOP_TEST_USERS_PASSWORD;
+  const botPassword = env.MOP_TEST_BOT_PASSWORD;
+  const problems = [checkSecretKey(secretKey), checkPassword(password)].filter(Boolean);
   if (problems.length) {
-    for (const p of problems) process.stderr.write(`${p}\n`);
-    process.exit(1);
+    for (const p of problems) out.stderr.write(`${p}\n`);
+    return 1;
   }
 
   for (const email of TEST_ACCOUNTS) {
-    const existing = await findUserByEmail(secretKey, email);
+    const existing = await api.findUserByEmail(secretKey, email);
     if (existing) {
-      await admin(secretKey, 'PUT', `/users/${existing.id}`, { password, email_confirm: true });
-      process.stdout.write(`Обновлена учётная запись ${email}\n`);
+      await api.admin(secretKey, 'PUT', `/users/${existing.id}`, { password, email_confirm: true });
+      out.stdout.write(`Обновлена учётная запись ${email}\n`);
     } else {
-      await admin(secretKey, 'POST', '/users', { email, password, email_confirm: true });
-      process.stdout.write(`Заведена учётная запись ${email}\n`);
+      await api.admin(secretKey, 'POST', '/users', { email, password, email_confirm: true });
+      out.stdout.write(`Заведена учётная запись ${email}\n`);
     }
   }
 
   if (!isBotPasswordSet(botPassword)) {
-    process.stdout.write('::notice::Секрет MOP_TEST_BOT_PASSWORD не задан: учётная запись бота не заводится.\n');
-    return;
+    out.stdout.write('::notice::Секрет MOP_TEST_BOT_PASSWORD не задан: учётная запись бота не заводится.\n');
+    return 0;
   }
-  const bot = await findUserByEmail(secretKey, BOT_ACCOUNT);
+  const botProblem = checkBotPassword(botPassword, password);
+  if (botProblem) {
+    out.stderr.write(`${botProblem} Учётная запись бота не заведена и не обновлена.\n`);
+    return 1;
+  }
+  const bot = await api.findUserByEmail(secretKey, BOT_ACCOUNT);
   if (bot) {
-    await admin(secretKey, 'PUT', `/users/${bot.id}`, { password: botPassword, email_confirm: true });
-    process.stdout.write(`Обновлена учётная запись бота ${BOT_ACCOUNT}\n`);
+    await api.admin(secretKey, 'PUT', `/users/${bot.id}`, { password: botPassword, email_confirm: true });
+    out.stdout.write(`Обновлена учётная запись бота ${BOT_ACCOUNT}\n`);
   } else {
-    await admin(secretKey, 'POST', '/users', { email: BOT_ACCOUNT, password: botPassword, email_confirm: true });
-    process.stdout.write(`Заведена учётная запись бота ${BOT_ACCOUNT}\n`);
+    await api.admin(secretKey, 'POST', '/users', { email: BOT_ACCOUNT, password: botPassword, email_confirm: true });
+    out.stdout.write(`Заведена учётная запись бота ${BOT_ACCOUNT}\n`);
   }
+  return 0;
 }
 
 const isEntryPoint = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 if (isEntryPoint) {
-  main().catch((error) => {
+  run(process.env).then((code) => {
+    process.exitCode = code;
+  }).catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exit(1);
   });

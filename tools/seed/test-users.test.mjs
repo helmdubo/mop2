@@ -11,6 +11,7 @@ import {
   checkSecretKey,
   checkBotPassword,
   isBotPasswordSet,
+  run,
 } from './test-users.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -70,14 +71,47 @@ test('учётная запись бота — не человек: её нет 
   assert.ok(!seed.includes(BOT_ACCOUNT), 'в supabase/seed.sql нет человека с почтой бота');
 });
 
-test('test-users.mjs заводит учётную запись бота, только если задан её пароль', () => {
-  const source = readFileSync(path.join(root, 'tools', 'seed', 'test-users.mjs'), 'utf8');
-  const main = source.slice(source.indexOf('async function main()'));
-  assert.ok(main.includes('findUserByEmail(secretKey, BOT_ACCOUNT)'), 'main() ищет учётную запись бота');
-  assert.ok(main.includes('email: BOT_ACCOUNT, password: botPassword, email_confirm: true'), 'main() заводит бота');
-  assert.ok(main.includes('password: botPassword, email_confirm: true'), 'main() обновляет пароль бота');
-  assert.ok(main.includes('::notice::Секрет MOP_TEST_BOT_PASSWORD не задан'), 'без пароля — заметка в журнале');
-  assert.ok(main.indexOf('isBotPasswordSet(botPassword)') < main.indexOf('findUserByEmail(secretKey, BOT_ACCOUNT)'));
+// Выдуманные значения: Admin API подменён, в сеть ничего не уходит.
+const FAKE_ENV = { MOP_TEST_SECRET_KEY: 'sb_secret_abc', MOP_TEST_USERS_PASSWORD: 'longpassword42' };
+
+function fakeRun(env) {
+  const calls = [];
+  const api = {
+    findUserByEmail: async () => null,
+    admin: async (key, method, url, body) => {
+      calls.push(body.email);
+      return {};
+    },
+  };
+  const text = { stdout: '', stderr: '' };
+  const out = {
+    stdout: { write: (s) => { text.stdout += s; } },
+    stderr: { write: (s) => { text.stderr += s; } },
+  };
+  return run(env, api, out).then((code) => ({ code, calls, text }));
+}
+
+test('без пароля бота: пять учётных записей, бот не заводится, код 0', async () => {
+  const { code, calls, text } = await fakeRun({ ...FAKE_ENV, MOP_TEST_BOT_PASSWORD: '' });
+  assert.equal(code, 0);
+  assert.deepEqual(calls, TEST_ACCOUNTS);
+  assert.match(text.stdout, /::notice::Секрет MOP_TEST_BOT_PASSWORD не задан/);
+});
+
+test('с паролем бота: сначала пять учётных записей, потом бот', async () => {
+  const { code, calls } = await fakeRun({ ...FAKE_ENV, MOP_TEST_BOT_PASSWORD: 'botpassword42' });
+  assert.equal(code, 0);
+  assert.deepEqual(calls, [...TEST_ACCOUNTS, BOT_ACCOUNT]);
+});
+
+test('плохой пароль бота не мешает пяти учётным записям, но даёт код 1 без пароля в тексте', async () => {
+  for (const bad of ['weakbot1', 'onlyletterslong', FAKE_ENV.MOP_TEST_USERS_PASSWORD]) {
+    const { code, calls, text } = await fakeRun({ ...FAKE_ENV, MOP_TEST_BOT_PASSWORD: bad });
+    assert.equal(code, 1);
+    assert.deepEqual(calls, TEST_ACCOUNTS, 'пять учётных записей заведены, бот — нет');
+    assert.match(text.stderr, /MOP_TEST_BOT_PASSWORD/);
+    assert.ok(!text.stderr.includes(bad) && !text.stdout.includes(bad), 'пароль не попадает в журнал');
+  }
 });
 
 test('пароль бота: пустой — пропуск, иначе те же правила и не совпадает с паролем тестовых учётных записей', () => {
@@ -105,6 +139,18 @@ test('бот записывается в bot_account только с подтв�
   assert.ok(insert.includes('on conflict do nothing'));
   assert.ok(!insert.includes('like'), 'в bot_account записывается одна почта, а не домен');
   assert.ok(link.includes('as bot_account_registered'), 'журнал показывает, записан ли бот');
+  const gateOpen = link.indexOf('\\if :bot_enabled');
+  const gateClose = link.indexOf('\\endif', gateOpen);
+  assert.ok(gateOpen > 0 && gateOpen < insertAt && insertAt < gateClose, 'запись в bot_account — только при bot_enabled');
+  assert.ok(link.indexOf('\\set bot_enabled 0') < gateOpen, 'по умолчанию бот не записывается');
+  assert.ok(!/delete\s+from\s+public\.bot_account/i.test(link), 'без пароля бот из bot_account не удаляется');
+});
+
+test('задача загрузки передаёт в psql только признак bot_enabled, а не пароль бота', () => {
+  const workflow = readFileSync(path.join(root, '.github', 'workflows', 'seed-test.yml'), 'utf8');
+  const linkLine = workflow.split('\n').find((line) => line.includes('-f tools/seed/link-test-users.sql'));
+  assert.ok(linkLine.includes('-v bot_enabled="${bot_enabled}"'));
+  assert.ok(!linkLine.includes('MOP_TEST_BOT_PASSWORD'));
 });
 
 test('задача загрузки: пароль бота необязателен, Discord маскируются до печати', () => {

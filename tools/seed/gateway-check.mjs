@@ -13,7 +13,8 @@
 // на настоящие, и они не должны попасть ни в репозиторий, ни в открытый журнал задачи.
 //
 // Скрипт никогда не печатает Discord, токены, пароли и тела ответов: только названия проверок,
-// итог, коды HTTP и коды ошибок Supabase. Код выхода 1 — хотя бы одна проверка не прошла.
+// итог, коды HTTP и коды ошибок Supabase. Код выхода 1 — хотя бы одна проверка не прошла или ни одна
+// проверка, доказывающая доставку заголовка (a или c), не прошла.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,7 +82,8 @@ function requireBot(body) {
     : 'unexpected via value';
 }
 
-// a. Бот с заголовком тестового художника → база видит бота и находит художника с ролью artist.
+// a. Бот с заголовком тестового художника → база видит бота и находит художника. Роль не
+// проверяется: Founder при приёмке может закрыть её или уволить человека, к шлюзу это не относится.
 export function verdictBotArtist(response) {
   const { body, error } = whoamiBody(response);
   if (error) return fail(error);
@@ -91,8 +93,6 @@ export function verdictBotArtist(response) {
     return fail(`header ${DISCORD_HEADER} did not reach the database (bot request resolved to no person)`);
   }
   if (personId(body) !== ARTIST_PERSON_ID) return fail('header resolved to a different person than the test artist');
-  const roles = roleKeys(body);
-  if (!roles || !roles.includes('artist')) return fail('test artist has no artist role through the bot');
   return pass();
 }
 
@@ -110,6 +110,7 @@ export function verdictBotNoHeader(response) {
 
 // c. Бот с заголовком тестового Founder → человек найден, но прав Founder через Discord нет.
 // Человек должен найтись: иначе проверка прошла бы и тогда, когда заголовок до базы не доходит.
+// Другие роли не мешают: если у того же человека есть роль, разрешённая боту, база права её вернуть.
 export function verdictBotFounder(response) {
   const { body, error } = whoamiBody(response);
   if (error) return fail(error);
@@ -120,9 +121,9 @@ export function verdictBotFounder(response) {
   }
   if (personId(body) !== FOUNDER_PERSON_ID) return fail('header resolved to a different person than the test Founder');
   const roles = roleKeys(body);
-  if (!roles || roles.length !== 0) return fail('Founder has roles through the bot');
+  if (!roles) return fail('whoami() returned no roles list');
+  if (roles.includes('founder')) return fail('founder role works through the bot');
   if (body.is_founder !== false) return fail('Founder rights work through the bot');
-  if (body.is_staff !== false) return fail('Founder counts as staff through the bot');
   return pass();
 }
 
@@ -147,6 +148,25 @@ export function formatLine(name, verdict, secrets = []) {
     if (typeof secret === 'string' && secret.length > 0) line = line.split(secret).join('***');
   }
   return line;
+}
+
+// Проверки, которые доказывают, что заголовок доходит до базы. Проверки b и d проходят и тогда,
+// когда шлюз заголовок отбрасывает, поэтому зелёный итог требует PASS хотя бы у одной из этих.
+export const HEADER_PROVING_CHECKS = [CHECKS.botArtist, CHECKS.botFounder];
+
+export const NOT_PROVEN_LINE =
+  `NOT PROVEN: delivery of header ${DISCORD_HEADER} to the database was not proven (no header-proving check passed)`;
+
+// Итог запуска по вердиктам { имя проверки: вердикт }. Код 1 — есть FAIL или доставка заголовка
+// не доказана; в последнем случае к выводу добавляется строка NOT_PROVEN_LINE.
+export function summarize(verdicts) {
+  const entries = Object.entries(verdicts);
+  const anyFailed = entries.some(([, v]) => !v.ok && !v.skip);
+  const proven = HEADER_PROVING_CHECKS.some((name) => verdicts[name]?.ok === true);
+  return {
+    exitCode: anyFailed || !proven ? 1 : 0,
+    lines: proven ? [] : [NOT_PROVEN_LINE],
+  };
 }
 
 async function request(url, { headers, body }) {
@@ -197,9 +217,9 @@ async function main() {
     cellLead: process.env.MOP_CHECK_CELLLEAD_DISCORD_ID || '',
   };
   const secrets = [botPassword, usersPassword, ids.artist, ids.founder, ids.cellLead];
-  let failed = false;
+  const verdicts = {};
   const report = (name, verdict) => {
-    if (!verdict.ok && !verdict.skip) failed = true;
+    verdicts[name] = verdict;
     process.stdout.write(`${formatLine(name, verdict, secrets)}\n`);
   };
   const skip = (variable) => ({ skip: true, reason: `${variable} is empty` });
@@ -226,7 +246,9 @@ async function main() {
     else report(CHECKS.webIgnoresHeader, verdictWebIgnoresHeader(await whoami(web.token, ids.cellLead)));
   }
 
-  if (failed) process.exitCode = 1;
+  const summary = summarize(verdicts);
+  for (const line of summary.lines) process.stdout.write(`${line}\n`);
+  process.exitCode = summary.exitCode;
 }
 
 const isEntryPoint = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);

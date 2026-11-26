@@ -91,8 +91,15 @@ jobs:
       - name: Завести тестовые учётные записи по ролям
         run: node tools/seed/test-users.mjs
 
+      # Бот записывается в bot_account, только если в этом запуске задан его пароль. Сам пароль в
+      # psql не передаётся: только признак bot_enabled.
       - name: Привязать тестовые учётные записи к тестовым людям
-        run: psql "${MOP_TEST_DB_URL}" -X -v ON_ERROR_STOP=1 -f tools/seed/link-test-users.sql
+        shell: bash
+        run: |
+          set -euo pipefail
+          bot_enabled=0
+          if [ -n "${MOP_TEST_BOT_PASSWORD:-}" ]; then bot_enabled=1; fi
+          psql "${MOP_TEST_DB_URL}" -X -v ON_ERROR_STOP=1 -v bot_enabled="${bot_enabled}" -f tools/seed/link-test-users.sql
 
       # Discord тестовых людей берутся из базы: Founder может заменить их на настоящие, поэтому их
       # нет ни в репозитории, ни в журнале. Каждое значение маскируется (::add-mask::) до того, как
