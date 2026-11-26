@@ -9,11 +9,14 @@
 --    search_path; create or replace сохраняет владельца и права, поэтому grant/revoke не повторяются.
 -- 2. Названия встроенных ролей и прав — по-английски. Ключи не меняются: клиент берёт подпись из
 --    словаря по ключу, название в базе — запасное (и для будущих ролей, которые заведёт Founder).
---    Столбцы по-прежнему называются name_ru и description_ru: переименование сломало бы API.
--- 3. Названия стран — по-английски. Коды и пояса не меняются.
+--    Столбцы name_ru и description_ru переименованы в name и description: в них больше не русский.
+-- 3. Названия стран — по-английски, столбец country.name_ru переименован в name. Коды и пояса не меняются.
+-- 4. public.whoami() пересоздана только ради r.name_ru → r.name (тело plpgsql ссылается на столбец
+--    по имени); ключ role_name в ответе прежний.
 --
 -- У таблиц role, permission и country нет ни триггеров журнала изменений, ни защитных триггеров,
--- поэтому обновление их строк ничего не журналирует и ничем не блокируется.
+-- поэтому обновление их строк ничего не журналирует и ничем не блокируется. Прав по столбцам на
+-- этих таблицах нет (только select на таблицу целиком), политики RLS на столбцы имён не ссылаются.
 
 -- ---------------------------------------------------------------------------------------------
 -- Ошибки: коды вместо фраз
@@ -121,11 +124,20 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------------------------
+-- Роли, права и страны: столбцы без «_ru»
+-- ---------------------------------------------------------------------------------------------
+
+alter table public.role rename column name_ru to name;
+alter table public.permission rename column name_ru to name;
+alter table public.permission rename column description_ru to description;
+alter table public.country rename column name_ru to name;
+
+-- ---------------------------------------------------------------------------------------------
 -- Роли и права: английские названия
 -- ---------------------------------------------------------------------------------------------
 
 update public.role r
-set name_ru = v.name
+set name = v.name
 from (values
   ('artist',    'Artist'),
   ('cell_lead', 'Cell Lead'),
@@ -136,7 +148,7 @@ from (values
 where r.key = v.key;
 
 update public.permission p
-set name_ru = v.name, description_ru = v.description
+set name = v.name, description = v.description
 from (values
   ('edit_dictionaries', 'Edit dictionaries', 'Statuses, card types, pipelines and their stages'),
   ('manage_projects',   'Manage projects',   'Projects and their lanes')
@@ -150,7 +162,7 @@ where p.key = v.key;
 -- Сгенерировано программой из кодов миграции 20261126100000_core_people_and_roles.sql:
 -- new Intl.DisplayNames(['en'], {type: 'region'}).of(code), Node.js v22.13.1 (ICU 76.1, CLDR 46.0).
 update public.country c
-set name_ru = v.name
+set name = v.name
 from (values
   ('AD', 'Andorra'),
   ('AE', 'United Arab Emirates'),
@@ -413,12 +425,88 @@ begin
     raise exception 'interface_codes_country_count'
       using detail = 'Expected 247 countries and 418 time zones after the update';
   end if;
-  if exists (select 1 from public.country where name_ru ~ '[Ѐ-ӿ]')
-     or exists (select 1 from public.role where name_ru ~ '[Ѐ-ӿ]')
+  if exists (select 1 from public.country where name ~ '[Ѐ-ӿ]')
+     or exists (select 1 from public.role where name ~ '[Ѐ-ӿ]')
      or exists (select 1 from public.permission
-                where name_ru ~ '[Ѐ-ӿ]' or description_ru ~ '[Ѐ-ӿ]') then
+                where name ~ '[Ѐ-ӿ]' or description ~ '[Ѐ-ӿ]') then
     raise exception 'interface_codes_cyrillic_left'
       using detail = 'Role, permission or country names still contain Cyrillic';
   end if;
+end
+$$;
+
+-- ---------------------------------------------------------------------------------------------
+-- «Кто я»: после переименования столбца role.name_ru тело ссылается на r.name
+-- ---------------------------------------------------------------------------------------------
+
+-- Тело один в один с 20261126100300_whoami.sql, кроме r.name_ru → r.name. create or replace
+-- сохраняет владельца и права (execute только у authenticated), поэтому grant/revoke не повторяются.
+create or replace function public.whoami()
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_person uuid;
+  v_via text;
+begin
+  if auth.uid() is null then
+    return null;
+  end if;
+
+  perform private.link_google_login();
+
+  v_via := private.request_via();
+  v_person := private.current_person_id();
+
+  return jsonb_build_object(
+    'via', v_via,
+    'person', (
+      select jsonb_build_object(
+        'id', p.id,
+        'display_name', p.display_name,
+        'status', p.status,
+        'country_code', p.country_code,
+        'timezone', p.timezone,
+        'today', (now() at time zone p.timezone)::date
+      )
+      from public.person p
+      where p.id = v_person
+    ),
+    'roles', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'role_key', ra.role_key,
+          'role_name', r.name,
+          'cell_id', ra.cell_id,
+          'cell_name', c.name,
+          'valid_from', ra.valid_from,
+          'valid_to', ra.valid_to
+        ) order by r.position)
+      from public.role_assignment ra
+      join public.role r on r.key = ra.role_key
+      left join public.cell c on c.id = ra.cell_id
+      join public.person p on p.id = ra.person_id
+      where ra.person_id = v_person
+        and p.status = 'employee'
+        and ra.valid_from <= (now() at time zone p.timezone)::date
+        and (ra.valid_to is null or ra.valid_to >= (now() at time zone p.timezone)::date)
+        and (v_via = 'web' or r.bot_allowed)
+    ), '[]'::jsonb),
+    'permissions', coalesce((
+      select jsonb_agg(pm.key order by pm.position)
+      from public.permission pm
+      where private.can(pm.key)
+    ), '[]'::jsonb),
+    'is_staff', private.is_staff(),
+    'is_founder', private.is_founder(),
+    'web_access', exists (
+      select 1
+      from private.active_roles() a
+      join public.role r on r.key = a.role_key
+      where r.web_allowed
+    )
+  );
 end
 $$;

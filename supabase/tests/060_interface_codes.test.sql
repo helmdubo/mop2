@@ -6,7 +6,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(27);
+select plan(29);
 
 create schema t;
 grant usage on schema t to authenticated;
@@ -53,7 +53,7 @@ $$;
 -- ---------------------------------------------------------------------------------------------
 
 select is(
-  (select array_agg(key || ':' || name_ru order by position) from public.role),
+  (select array_agg(key || ':' || name order by position) from public.role),
   array['artist:Artist', 'cell_lead:Cell Lead', 'team_lead:Team Lead', 'pm:PM', 'founder:Founder'],
   'названия встроенных ролей — по-английски, ключи прежние');
 select is(
@@ -61,28 +61,35 @@ select is(
   array['artist', 'cell_lead'],
   'через бота по-прежнему работают только художник и лид ячейки (у PM bot_allowed не включён)');
 select is(
-  (select array_agg(key || ':' || name_ru order by position) from public.permission),
+  (select array_agg(key || ':' || name order by position) from public.permission),
   array['edit_dictionaries:Edit dictionaries', 'manage_projects:Manage projects'],
   'названия прав — по-английски, ключи прежние');
 select is(
-  (select array_agg(key || ':' || description_ru order by position) from public.permission),
+  (select array_agg(key || ':' || description order by position) from public.permission),
   array['edit_dictionaries:Statuses, card types, pipelines and their stages',
         'manage_projects:Projects and their lanes'],
   'описания прав — по-английски');
 select is(
-  (select count(*)::int from public.role where name_ru ~ '[Ѐ-ӿ]'),
+  (select count(*)::int from public.role where name ~ '[Ѐ-ӿ]'),
   0, 'в названиях ролей нет кириллицы');
 select is(
   (select count(*)::int from public.permission
-   where name_ru ~ '[Ѐ-ӿ]' or description_ru ~ '[Ѐ-ӿ]'),
+   where name ~ '[Ѐ-ӿ]' or description ~ '[Ѐ-ӿ]'),
   0, 'в названиях и описаниях прав нет кириллицы');
 select is(
-  (select count(*)::int from public.country where name_ru ~ '[Ѐ-ӿ]'),
+  (select count(*)::int from public.country where name ~ '[Ѐ-ӿ]'),
   0, 'в названиях стран нет кириллицы');
+select is(
+  (select array_agg(table_name || '.' || column_name order by table_name, column_name)
+   from information_schema.columns
+   where table_schema = 'public' and table_name in ('role', 'permission', 'country')
+     and column_name in ('name', 'description', 'name_ru', 'description_ru')),
+  array['country.name', 'permission.description', 'permission.name', 'role.name'],
+  'столбцы названий без «_ru»: name и description, старых name_ru и description_ru нет');
 select is((select count(*)::int from public.country), 247, 'стран по-прежнему 247');
 select is((select count(*)::int from public.country_timezone), 418, 'часовых поясов по-прежнему 418');
 select is(
-  (select array_agg(code || ':' || name_ru order by code) from public.country
+  (select array_agg(code || ':' || name order by code) from public.country
    where code in ('CI', 'GE', 'RU', 'US')),
   array['CI:Côte d’Ivoire', 'GE:Georgia', 'RU:Russia', 'US:United States'],
   'названия стран — английские из Intl.DisplayNames, с буквами вне ASCII');
@@ -213,6 +220,11 @@ select is(
    from jsonb_array_elements(public.whoami() -> 'roles') r),
   array['artist:Artist', 'founder:Founder'],
   'whoami() отдаёт названия ролей по-английски');
+select is(
+  (select array_agg(distinct k order by k)
+   from jsonb_array_elements(public.whoami() -> 'roles') r, jsonb_object_keys(r) k),
+  array['cell_id', 'cell_name', 'role_key', 'role_name', 'valid_from', 'valid_to'],
+  'после переименования столбца whoami() отдаёт у ролей прежние ключи, включая role_name');
 reset role;
 
 select * from finish();
