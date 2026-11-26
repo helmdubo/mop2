@@ -31,7 +31,7 @@ export function LoginScreen() {
     <main className="centered">
       <section className="panel login-card">
         <h1 className="brand">{t('app.name')}</h1>
-        <p className="cap">{t('login.subtitle')}</p>
+        <p className="muted">{t('login.subtitle')}</p>
         <button
           type="button"
           className="primary wide"
