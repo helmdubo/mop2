@@ -14,6 +14,8 @@ build/
 .next/
 coverage/
 *.log
+# Сборка модулей веба для тестов (web/test/build.mjs)
+web/.test-build/
 
 # Cloudflare Wrangler: локальные файлы сборки и запуска
 .wrangler/
