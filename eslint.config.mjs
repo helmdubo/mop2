@@ -17,6 +17,7 @@ export default [
       '**/dist/**',
       'build/**',
       'web/.wrangler/**',
+      'web/.test-build/**',
     ],
   },
   js.configs.recommended,

@@ -10,7 +10,7 @@
     "prepare": "node tools/setup/git-hooks.mjs",
     "repo-rules": "node tools/checks/repo-rules.mjs",
     "lint": "eslint .",
-    "test": "node --test \"tools/**/*.test.mjs\"",
+    "test": "node web/test/build.mjs && node --test \"tools/**/*.test.mjs\" \"web/test/**/*.test.mjs\"",
     "typecheck": "npm run typecheck -w web"
   },
   "devDependencies": {
