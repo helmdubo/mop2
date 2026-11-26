@@ -121,6 +121,19 @@ async function main() {
       process.stdout.write(`Заведена учётная запись ${email}\n`);
     }
   }
+
+  if (!isBotPasswordSet(botPassword)) {
+    process.stdout.write('::notice::Секрет MOP_TEST_BOT_PASSWORD не задан: учётная запись бота не заводится.\n');
+    return;
+  }
+  const bot = await findUserByEmail(secretKey, BOT_ACCOUNT);
+  if (bot) {
+    await admin(secretKey, 'PUT', `/users/${bot.id}`, { password: botPassword, email_confirm: true });
+    process.stdout.write(`Обновлена учётная запись бота ${BOT_ACCOUNT}\n`);
+  } else {
+    await admin(secretKey, 'POST', '/users', { email: BOT_ACCOUNT, password: botPassword, email_confirm: true });
+    process.stdout.write(`Заведена учётная запись бота ${BOT_ACCOUNT}\n`);
+  }
 }
 
 const isEntryPoint = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);

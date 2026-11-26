@@ -70,6 +70,16 @@ test('учётная запись бота — не человек: её нет 
   assert.ok(!seed.includes(BOT_ACCOUNT), 'в supabase/seed.sql нет человека с почтой бота');
 });
 
+test('test-users.mjs заводит учётную запись бота, только если задан её пароль', () => {
+  const source = readFileSync(path.join(root, 'tools', 'seed', 'test-users.mjs'), 'utf8');
+  const main = source.slice(source.indexOf('async function main()'));
+  assert.ok(main.includes('findUserByEmail(secretKey, BOT_ACCOUNT)'), 'main() ищет учётную запись бота');
+  assert.ok(main.includes('email: BOT_ACCOUNT, password: botPassword, email_confirm: true'), 'main() заводит бота');
+  assert.ok(main.includes('password: botPassword, email_confirm: true'), 'main() обновляет пароль бота');
+  assert.ok(main.includes('::notice::Секрет MOP_TEST_BOT_PASSWORD не задан'), 'без пароля — заметка в журнале');
+  assert.ok(main.indexOf('isBotPasswordSet(botPassword)') < main.indexOf('findUserByEmail(secretKey, BOT_ACCOUNT)'));
+});
+
 test('пароль бота: пустой — пропуск, иначе те же правила и не совпадает с паролем тестовых учётных записей', () => {
   assert.equal(isBotPasswordSet(undefined), false);
   assert.equal(isBotPasswordSet(''), false);
