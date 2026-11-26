@@ -168,7 +168,7 @@ function hoursInput(placeholder: MessageKey): TextInputBuilder {
     .setPlaceholder(t(placeholder));
 }
 
-function remainingModal(): ModalBuilder {
+export function remainingModal(): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(MODAL.remaining)
     .setTitle(t('remaining.modal.title'))
@@ -185,7 +185,7 @@ const COMPLEXITY: { value: string; label: MessageKey }[] = [
   { value: 'complex', label: 'estimate.complexity.complex' },
 ];
 
-function estimateModal(): ModalBuilder {
+export function estimateModal(): ModalBuilder {
   const select = new StringSelectMenuBuilder()
     .setCustomId(FIELD.complexity)
     .setRequired(true)
