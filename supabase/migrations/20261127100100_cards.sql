@@ -135,6 +135,7 @@ create table public.bot_job (
   state text not null default 'pending' check (state in ('pending', 'taken', 'done', 'failed')),
   attempts integer not null default 0,
   taken_until timestamptz,
+  lease_token uuid,
   result jsonb,
   error text check (error is null or length(error) <= 2000),
   created_at timestamptz not null default now(),
@@ -246,11 +247,26 @@ as $$
   )
 $$;
 
+-- Состоит ли текущий человек сегодня в ячейке (художником или лидом). Ответственный видит и ведёт
+-- карточку, только пока он в её ячейке: перешёл в другую ячейку — права сменились сами.
+create function private.is_member_of_cell(p_cell_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_cell_id is not null and exists (
+    select 1 from private.active_roles() a
+    where a.role_key in ('artist', 'cell_lead') and a.cell_id = p_cell_id
+  )
+$$;
+
 -- Видит ли текущий человек карточку. Карточку видно, если она «своя», или если это объект,
 -- у которого «своя» хотя бы одна стадия (художник видит объект над своей стадией, но не соседние
--- стадии). «Своя»: он ответственный; он исполнитель или наблюдатель (строка card_member); он лид
--- её ячейки; он её проверяющий и у него действует роль Cell Lead. Всё это — только пока у него есть
--- действующая роль (is_staff). Функция с security definer: политика на card не может сама читать
+-- стадии). «Своя»: он ответственный и сегодня состоит в её ячейке; он исполнитель или наблюдатель
+-- (строка card_member) с любой действующей ролью; он лид её ячейки; он её проверяющий и у него
+-- действует роль Cell Lead. Функция с security definer: политика на card не может сама читать
 -- card (рекурсия).
 create function private.card_visible(p_card_id uuid)
 returns boolean
@@ -266,7 +282,7 @@ as $$
       from public.card c
       where (c.id = p_card_id or c.parent_id = p_card_id)
         and (
-          c.assignee_id = private.current_person_id()
+          (c.assignee_id = private.current_person_id() and private.is_member_of_cell(c.cell_id))
           or exists (
             select 1 from public.card_member m
             where m.card_id = c.id and m.person_id = private.current_person_id()
@@ -279,7 +295,7 @@ as $$
 $$;
 
 -- Может ли текущий человек работать с карточкой как исполнитель: взять в работу, менять статус до
--- ревью. Сейчас это только ответственный. Разрешить и исполнителям (вопрос к Founder открыт) —
+-- ревью. Сейчас это только ответственный, пока он состоит в ячейке карточки. Разрешить и исполнителям (вопрос к Founder открыт) —
 -- правка одной этой функции, без изменения схемы.
 create function private.works_on_card(p_card public.card)
 returns boolean
@@ -288,7 +304,9 @@ stable
 security definer
 set search_path = ''
 as $$
-  select p_card.assignee_id is not null and p_card.assignee_id = private.current_person_id()
+  select p_card.assignee_id is not null
+    and p_card.assignee_id = private.current_person_id()
+    and private.is_member_of_cell(p_card.cell_id)
 $$;
 
 -- Может ли текущий человек назначать людей на карточку (ответственного, замену проверяющего,
@@ -304,16 +322,19 @@ as $$
 $$;
 
 -- Вычисляемые поля для API: /card?select=*,current_reviewer_id,effective_status_id,is_on_board
+-- Их можно вызвать и как /rpc/<имя> со строкой, собранной самим вызывающим, поэтому каждое берёт из
+-- строки только id, читает карточку из базы и отвечает только о карточке, которую человек видит:
+-- о невидимой и несуществующей ответ одинаковый — null.
 
 -- Проверяющий сейчас (с учётом лида ячейки по умолчанию).
 create function public.current_reviewer_id(c public.card)
 returns uuid
 language sql
 stable
-security invoker
+security definer
 set search_path = ''
 as $$
-  select private.card_reviewer_id(c.id)
+  select case when private.card_visible(c.id) then private.card_reviewer_id(c.id) end
 $$;
 
 -- На доске ли карточка: она сама и её объект не в архиве (объект в архиве уносит стадии с доски).
@@ -324,8 +345,10 @@ stable
 security definer
 set search_path = ''
 as $$
-  select not c.is_archived and not coalesce(
-    (select p.is_archived from public.card p where p.id = c.parent_id), false)
+  select not x.is_archived and not coalesce(p.is_archived, false)
+  from public.card x
+  left join public.card p on p.id = x.parent_id
+  where x.id = c.id and private.card_visible(x.id)
 $$;
 
 -- Статус для показа. У объекта со стадиями он выводится из стадий (не в архиве) и вручную не
@@ -339,7 +362,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  with stages as (
+  with self as (
+    select x.id, x.status_id, s.category
+    from public.card x
+    join public.status s on s.id = x.status_id
+    where x.id = c.id and private.card_visible(x.id)
+  ),
+  stages as (
     select case s.category when 'queue' then 0 when 'work' then 1 when 'review' then 2 else 3 end as rank
     from public.card ch
     join public.status s on s.id = ch.status_id
@@ -355,9 +384,7 @@ as $$
     end as category
   )
   select case
-    when not private.card_visible(c.id) then null
-    when d.category is null then c.status_id
-    when d.category = own.category then c.status_id
+    when d.category is null or d.category = self.category then self.status_id
     else (
       select s.id from public.status s
       where s.category = d.category
@@ -365,8 +392,8 @@ as $$
       limit 1
     )
   end
-  from derived d
-  cross join (select s.category from public.status s where s.id = c.status_id) own
+  from self
+  cross join derived d
 $$;
 
 -- ---------------------------------------------------------------------------------------------
@@ -607,13 +634,48 @@ create function private.require_not_archived(p_card public.card)
 returns void
 language plpgsql
 stable
+security definer
 set search_path = ''
 as $$
 begin
-  if p_card.is_archived then
+  -- Стадия объекта в архиве ушла с доски вместе с ним: с ней тоже ничего не делают.
+  if p_card.is_archived
+     or exists (select 1 from public.card p where p.id = p_card.parent_id and p.is_archived) then
     raise exception 'card_archived'
       using errcode = '23514',
             detail = 'The card is archived: restore it first';
+  end if;
+end
+$$;
+
+-- Название карточки: от 1 до 200 знаков после обрезки пробелов.
+create function private.check_card_name(p_name text)
+returns void
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if p_name is null or length(btrim(p_name)) not between 1 and 200 then
+    raise exception 'card_name_invalid'
+      using errcode = '23514',
+            detail = 'A card name is 1 to 200 characters';
+  end if;
+end
+$$;
+
+-- Причина у «On hold»: не длиннее 500 знаков.
+create function private.check_hold_reason_length(p_reason text)
+returns void
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if p_reason is not null and length(btrim(p_reason)) > 500 then
+    raise exception 'on_hold_reason_too_long'
+      using errcode = '23514',
+            detail = 'An on-hold reason is at most 500 characters';
   end if;
 end
 $$;
@@ -771,6 +833,8 @@ begin
     perform private.require_active_reference(v_cell.is_archived);
   end if;
 
+  perform private.check_card_name(p_name);
+
   if v_type.kind <> 'object' and coalesce(array_length(p_stage_type_ids, 1), 0) > 0 then
     raise exception 'card_parent_invalid'
       using errcode = '23514',
@@ -838,7 +902,7 @@ end
 $$;
 
 -- Переименовать карточку и (у карточки верхнего уровня) перенести в другую тему того же проекта;
--- стадии объекта переезжают вместе с ним. Кто: галочка create_cards или Cell Lead ячейки карточки.
+-- стадии объекта переезжают вместе с ним. Пустое название или пустая тема — оставить как есть. Кто: галочка create_cards или Cell Lead ячейки карточки.
 create function public.card_update(p_card_id uuid, p_name text, p_lane_id uuid)
 returns void
 language plpgsql
@@ -849,6 +913,8 @@ as $$
 declare
   v_card public.card;
   v_lane public.lane;
+  v_name text;
+  v_lane_id uuid;
 begin
   perform private.require_web();
   v_card := private.card_for_action(p_card_id);
@@ -856,25 +922,32 @@ begin
     perform private.deny();
   end if;
   perform private.require_not_archived(v_card);
+  v_name := coalesce(p_name, v_card.name);
+  perform private.check_card_name(v_name);
+  v_lane_id := coalesce(p_lane_id, v_card.lane_id);
 
-  if p_lane_id is distinct from v_card.lane_id then
+  if v_lane_id <> v_card.lane_id then
     if v_card.parent_id is not null then
       raise exception 'card_parent_invalid'
         using errcode = '23514',
               detail = 'A stage hangs only on a top-level object card: the tree is two levels deep';
     end if;
-    select * into v_lane from public.lane l where l.id = p_lane_id;
+    select * into v_lane from public.lane l where l.id = v_lane_id;
     if v_lane.id is null then
       raise exception 'reference_archived'
         using errcode = '23514',
               detail = 'The chosen lane, project, pipeline, card type or cell is archived';
     end if;
+    if v_lane.project_id <> v_card.project_id then
+      raise exception 'lane_other_project'
+        using errcode = '23514',
+              detail = 'A card moves only between lanes of its own project';
+    end if;
     perform private.require_active_reference(v_lane.is_archived);
   end if;
 
-  update public.card set name = btrim(p_name), lane_id = coalesce(p_lane_id, lane_id) where id = v_card.id;
-  update public.card set lane_id = coalesce(p_lane_id, v_card.lane_id)
-  where parent_id = v_card.id and lane_id is distinct from coalesce(p_lane_id, v_card.lane_id);
+  update public.card set name = btrim(v_name), lane_id = v_lane_id where id = v_card.id;
+  update public.card set lane_id = v_lane_id where parent_id = v_card.id and lane_id <> v_lane_id;
 end
 $$;
 
@@ -1155,6 +1228,7 @@ begin
       using errcode = '23514',
             detail = 'A reason is required to put a card on hold';
   end if;
+  perform private.check_hold_reason_length(p_reason);
   if v_card.is_on_hold then
     raise exception 'card_on_hold'
       using errcode = '23514',
@@ -1187,6 +1261,7 @@ begin
       using errcode = '23514',
             detail = 'The card is not on hold';
   end if;
+  perform private.check_hold_reason_length(p_reason);
   update public.card set is_on_hold = false where id = v_card.id;
   insert into public.on_hold_change (card_id, is_on_hold, reason, actor_person_id, via)
   values (v_card.id, false, nullif(btrim(p_reason), ''), private.current_person_id(),
@@ -1266,7 +1341,10 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------------------------
--- Бот: задания (вызывает только учётная запись бота, сама, не от имени человека)
+-- Бот: задания (вызывает только учётная запись бота, сама, не от имени человека).
+-- Задание берётся с одноразовым ключом (lease_token) на 5 минут: отчитаться о нём можно только этим
+-- ключом и только пока срок не истёк, поэтому после повторной выдачи старый отчёт не пройдёт.
+-- Попытка засчитывается при выдаче; после пятой задание уходит в failed, вернуть его может Founder.
 -- ---------------------------------------------------------------------------------------------
 
 create function private.require_bot()
@@ -1277,18 +1355,22 @@ security definer
 set search_path = ''
 as $$
 begin
-  if private.request_via() is distinct from 'bot' then
+  -- Сам бот: учётная запись бота и ни одного человека за запросом (без заголовка с Discord).
+  if private.request_via() is distinct from 'bot'
+     or nullif(btrim(coalesce(
+          nullif(current_setting('request.headers', true), '')::json ->> 'x-mop-discord-user-id', '')), '') is not null then
     raise exception 'bot_only'
       using errcode = '42501',
-            detail = 'Only the Discord bot account may call this function';
+            detail = 'Only the Discord bot account itself, with no person behind the request, may call this function';
   end if;
 end
 $$;
 
--- Взять задания: свободные и те, срок которых истёк (бот упал, не ответив). Задание берётся на
--- пять минут. В payload — всё, что нужно для работы: бот сам карточки не читает.
+-- Взять задания: свободные и те, срок которых истёк (бот упал, не ответив), если попытки не кончились.
+-- Задание берётся на пять минут с новым ключом. В payload — всё, что нужно для работы: бот сам
+-- карточки не читает.
 create function public.bot_job_take(p_limit integer default 10)
-returns table (job_id bigint, kind text, card_id uuid, attempts integer, payload jsonb)
+returns table (job_id bigint, kind text, card_id uuid, attempts integer, lease_token uuid, payload jsonb)
 language plpgsql
 volatile
 security definer
@@ -1296,23 +1378,32 @@ set search_path = ''
 as $$
 begin
   perform private.require_bot();
+
+  -- Просроченные задания, у которых кончились попытки, больше не выдаются.
+  update public.bot_job j
+  set state = 'failed', taken_until = null, lease_token = null, finished_at = now(),
+      error = coalesce(j.error, 'The bot took the job and did not report back')
+  where j.state = 'taken' and j.taken_until < now() and j.attempts >= 5;
+
   return query
   with picked as (
     select j.id
     from public.bot_job j
-    where j.state = 'pending' or (j.state = 'taken' and j.taken_until < now())
+    where (j.state = 'pending' or (j.state = 'taken' and j.taken_until < now()))
+      and j.attempts < 5
     order by j.id
     limit greatest(1, least(coalesce(p_limit, 10), 50))
     for update skip locked
   ),
   taken as (
     update public.bot_job j
-    set state = 'taken', taken_until = now() + interval '5 minutes', attempts = j.attempts + 1
+    set state = 'taken', taken_until = now() + interval '5 minutes', attempts = j.attempts + 1,
+        lease_token = gen_random_uuid()
     from picked
     where j.id = picked.id
-    returning j.id, j.kind, j.card_id, j.attempts, j.payload
+    returning j.id, j.kind, j.card_id, j.attempts, j.lease_token, j.payload
   )
-  select t.id, t.kind, t.card_id, t.attempts,
+  select t.id, t.kind, t.card_id, t.attempts, t.lease_token,
     t.payload || jsonb_build_object(
       'card_name', c.name,
       'card_type', ct.name,
@@ -1329,9 +1420,36 @@ begin
 end
 $$;
 
--- Задание выполнено. Для create_thread в p_result — guild_id и thread_id созданного треда:
+-- Задание, взятое этим ключом и пока не просроченное. Иначе — отказ (выполненное, проваленное и
+-- чужое задание отчётом не перезаписать).
+create function private.bot_job_for_report(p_job_id bigint, p_lease_token uuid)
+returns public.bot_job
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.bot_job;
+begin
+  select * into v_job from public.bot_job j where j.id = p_job_id for update;
+  if v_job.id is null or v_job.state <> 'taken' then
+    raise exception 'bot_job_not_found'
+      using errcode = 'P0002',
+            detail = 'No such job taken by the bot';
+  end if;
+  if p_lease_token is null or v_job.lease_token is distinct from p_lease_token or v_job.taken_until < now() then
+    raise exception 'bot_job_lease_invalid'
+      using errcode = '55000',
+            detail = 'The job was not taken with this key, or the key has expired: take the job again';
+  end if;
+  return v_job;
+end
+$$;
+
+-- Задание выполнено. Для create_thread в p_result обязательны guild_id и thread_id созданного треда:
 -- они записываются в карточку (у карточки тред бывает только один).
-create function public.bot_job_done(p_job_id bigint, p_result jsonb)
+create function public.bot_job_done(p_job_id bigint, p_lease_token uuid, p_result jsonb)
 returns void
 language plpgsql
 volatile
@@ -1342,13 +1460,14 @@ declare
   v_job public.bot_job;
 begin
   perform private.require_bot();
-  select * into v_job from public.bot_job j where j.id = p_job_id for update;
-  if v_job.id is null or v_job.state <> 'taken' then
-    raise exception 'bot_job_not_found'
-      using errcode = 'P0002',
-            detail = 'No such job taken by the bot';
-  end if;
+  v_job := private.bot_job_for_report(p_job_id, p_lease_token);
   if v_job.kind = 'create_thread' then
+    if coalesce(p_result ->> 'guild_id', '') !~ '^[0-9]{17,20}$'
+       or coalesce(p_result ->> 'thread_id', '') !~ '^[0-9]{17,20}$' then
+      raise exception 'bot_job_result_invalid'
+        using errcode = '22023',
+              detail = 'A thread job is closed only with the guild_id and thread_id of the created thread';
+    end if;
     if exists (select 1 from public.card c where c.id = v_job.card_id and c.discord_thread_id is not null) then
       raise exception 'thread_already_set'
         using errcode = '23514',
@@ -1359,13 +1478,13 @@ begin
     where id = v_job.card_id;
   end if;
   update public.bot_job
-  set state = 'done', result = p_result, taken_until = null, finished_at = now()
+  set state = 'done', result = p_result, taken_until = null, lease_token = null, finished_at = now()
   where id = v_job.id;
 end
 $$;
 
 -- Задание не удалось: вернётся в очередь, после пятой попытки — failed.
-create function public.bot_job_fail(p_job_id bigint, p_error text)
+create function public.bot_job_fail(p_job_id bigint, p_lease_token uuid, p_error text)
 returns void
 language plpgsql
 volatile
@@ -1376,17 +1495,46 @@ declare
   v_job public.bot_job;
 begin
   perform private.require_bot();
-  select * into v_job from public.bot_job j where j.id = p_job_id for update;
-  if v_job.id is null or v_job.state <> 'taken' then
-    raise exception 'bot_job_not_found'
-      using errcode = 'P0002',
-            detail = 'No such job taken by the bot';
-  end if;
+  v_job := private.bot_job_for_report(p_job_id, p_lease_token);
   update public.bot_job
   set state = case when v_job.attempts >= 5 then 'failed' else 'pending' end,
       error = left(p_error, 2000),
       taken_until = null,
+      lease_token = null,
       finished_at = case when v_job.attempts >= 5 then now() end
+  where id = v_job.id;
+end
+$$;
+
+-- Вернуть проваленное задание в очередь с новыми попытками (например, когда починили права бота
+-- на форуме). Только Founder, только веб.
+create function public.bot_job_retry(p_job_id bigint)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_job public.bot_job;
+begin
+  perform private.require_web();
+  if not private.is_founder() then
+    perform private.deny();
+  end if;
+  select * into v_job from public.bot_job j where j.id = p_job_id for update;
+  if v_job.id is null then
+    raise exception 'bot_job_not_found'
+      using errcode = 'P0002',
+            detail = 'No such job taken by the bot';
+  end if;
+  if v_job.state <> 'failed' then
+    raise exception 'bot_job_not_failed'
+      using errcode = '23514',
+            detail = 'Only a failed job can be put back in the queue';
+  end if;
+  update public.bot_job
+  set state = 'pending', attempts = 0, taken_until = null, lease_token = null, finished_at = null
   where id = v_job.id;
 end
 $$;
@@ -1418,6 +1566,10 @@ revoke all on function private.can_edit_cards_in(uuid) from public;
 revoke all on function private.insert_stage(public.card, uuid) from public;
 revoke all on function private.set_card_archived(uuid, boolean) from public;
 revoke all on function private.require_bot() from public;
+revoke all on function private.is_member_of_cell(uuid) from public;
+revoke all on function private.check_card_name(text) from public;
+revoke all on function private.check_hold_reason_length(text) from public;
+revoke all on function private.bot_job_for_report(bigint, uuid) from public;
 revoke all on function private.works_on_card(public.card) from public;
 revoke all on function private.can_assign_on(public.card) from public;
 
@@ -1445,8 +1597,9 @@ revoke all on function public.card_archive(uuid) from public, anon;
 revoke all on function public.card_unarchive(uuid) from public, anon;
 revoke all on function public.project_set_pm(uuid, uuid) from public, anon;
 revoke all on function public.bot_job_take(integer) from public, anon;
-revoke all on function public.bot_job_done(bigint, jsonb) from public, anon;
-revoke all on function public.bot_job_fail(bigint, text) from public, anon;
+revoke all on function public.bot_job_done(bigint, uuid, jsonb) from public, anon;
+revoke all on function public.bot_job_fail(bigint, uuid, text) from public, anon;
+revoke all on function public.bot_job_retry(bigint) from public, anon;
 
 grant execute on function public.current_reviewer_id(public.card) to authenticated;
 grant execute on function public.is_on_board(public.card) to authenticated;
@@ -1467,8 +1620,9 @@ grant execute on function public.card_archive(uuid) to authenticated;
 grant execute on function public.card_unarchive(uuid) to authenticated;
 grant execute on function public.project_set_pm(uuid, uuid) to authenticated;
 grant execute on function public.bot_job_take(integer) to authenticated;
-grant execute on function public.bot_job_done(bigint, jsonb) to authenticated;
-grant execute on function public.bot_job_fail(bigint, text) to authenticated;
+grant execute on function public.bot_job_done(bigint, uuid, jsonb) to authenticated;
+grant execute on function public.bot_job_fail(bigint, uuid, text) to authenticated;
+grant execute on function public.bot_job_retry(bigint) to authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- Права доступа (RLS). Писать в эти таблицы напрямую не может никто: только функции выше.

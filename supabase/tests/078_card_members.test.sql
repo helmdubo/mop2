@@ -7,7 +7,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(35);
+select plan(46);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -282,6 +282,35 @@ update public.role_assignment set valid_to = t.today() - 1 where person_id = t.p
 select t.web(12);
 select is(t.cards(), '', 'участник, у которого закончилась роль, карточку не видит');
 reset role;
+-- Ответственный видит и ведёт карточку, только пока он в её ячейке.
+update public.role_assignment set valid_to = t.today() - 1 where person_id = t.pid(6);
+insert into public.role_assignment (person_id, role_key, cell_id, valid_from) values
+  (t.pid(6), 'artist', t.cell(2), t.today());
+select t.web(6);
+select ok(not t.sees(2), 'художник, перешедший в другую ячейку, свою прежнюю карточку не видит');
+select is(t.try(format($$select public.card_take(%L)$$, t.k(2))), 'card_not_found', '… и в работу её не берёт');
+select t.bot(6);
+select ok(not t.sees(2), '… ни через бота');
+select is(t.try(format($$select public.card_set_status(%L, %L)$$, t.k(2), t.status_id('New'))), 'card_not_found',
+  '… и статус через бота не меняет');
+reset role;
+select is((select assignee_id from public.card where id = t.k(2)), t.pid(6), 'в карточке ответственный остался (история)');
+select t.web(8);
+select ok(t.sees(2), 'исполнитель из другой ячейки карточку по-прежнему видит');
+select t.web(4);
+select ok(t.sees(2), 'лид ячейки карточки её видит');
+select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(2), t.pid(7))), 'ok', '… и назначает другого ответственного');
+select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(2), t.pid(4))), 'ok', 'лид назначает ответственным себя');
+reset role;
+-- Лид уходит с роли лида и становится художником другой ячейки.
+update public.role_assignment set valid_to = t.today() - 1 where person_id = t.pid(4);
+insert into public.role_assignment (person_id, role_key, cell_id, valid_from) values
+  (t.pid(4), 'artist', t.cell(3), t.today());
+select t.web(4);
+select ok(not t.sees(2), 'бывший лид, назначивший себя, карточку прежней ячейки не видит');
+select is(t.try(format($$select public.card_take(%L)$$, t.k(2))), 'card_not_found', '… и в работу её не берёт');
+reset role;
+
 update public.person set status = 'former' where id = t.pid(8);
 select t.web(8);
 select is(t.cards(), '', 'бывший сотрудник не видит карточку, где он исполнитель');

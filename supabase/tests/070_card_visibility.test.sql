@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(29);
+select plan(40);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -255,6 +255,71 @@ select is(t.try(format($$insert into public.card_member (card_id, person_id, kin
   t.k(2), t.pid(9))), '42501', 'участника не вставить в таблицу напрямую');
 select is(t.try($$insert into public.bot_job (kind, card_id) select 'post_message', id from public.card limit 1$$),
   '42501', 'задание бота не вставить напрямую');
+reset role;
+
+-- Вычисляемые поля можно вызвать как /rpc/<имя> со строкой, собранной самим вызывающим (API собирает
+-- её из JSON). О карточке, которую человек не видит, ответ тот же, что о несуществующей.
+create function t.leak(p_id uuid)
+returns text
+language plpgsql
+as $$
+declare
+  v_reviewer text;
+  v_board_by_id text;
+  v_board_by_parent text;
+  v_status text;
+begin
+  v_reviewer := public.current_reviewer_id(jsonb_populate_record(null::public.card, jsonb_build_object('id', p_id)));
+  v_board_by_id := public.is_on_board(jsonb_populate_record(null::public.card, jsonb_build_object('id', p_id)));
+  v_board_by_parent := public.is_on_board(jsonb_populate_record(null::public.card,
+    jsonb_build_object('id', gen_random_uuid(), 'parent_id', p_id)));
+  v_status := public.effective_status_id(jsonb_populate_record(null::public.card,
+    jsonb_build_object('id', p_id, 'status_id', p_id)));
+  return concat_ws('/', coalesce(v_reviewer, '-'), coalesce(v_board_by_id, '-'),
+    coalesce(v_board_by_parent, '-'), coalesce(v_status, '-'));
+exception when others then
+  return sqlstate;
+end
+$$;
+grant execute on function t.leak(uuid) to authenticated, anon;
+
+select t.web(9);
+select is(t.leak(t.k(3)), '-/-/-/-', 'вошедший без роли через /rpc ничего не узнаёт о карточке');
+select is(t.leak(t.k(3)), t.leak(gen_random_uuid()), '… ответ тот же, что о несуществующей');
+select t.web(6);
+select is(t.leak(t.k(3)), '-/-/-/-', 'художник, который не на карточке, через /rpc ничего о ней не узнаёт');
+select is(t.leak(t.k(3)), t.leak(gen_random_uuid()), '… ответ тот же, что о несуществующей');
+select t.web(5);
+select is(t.leak(t.k(3)), '-/-/-/-', 'лид соседней ячейки через /rpc ничего не узнаёт о карточке');
+select is(t.leak(t.k(3)), t.leak(gen_random_uuid()), '… ответ тот же, что о несуществующей');
+select t.web(4);
+select is(t.leak(t.k(3)), format('%s/true/-/%s', t.pid(4), t.status_id('New')),
+  'лид ячейки карточки получает проверяющего, «на доске» и статус');
+reset role;
+select t.logout();
+set local role anon;
+select is(t.leak(t.k(3)), '42501', 'без входа вычисляемые поля не вызвать');
+select is(
+  array[
+    t.try(format($$select public.card_create(%L, 'anon', %L)$$, t.lane(1), t.k(1))),
+    t.try(format($$select public.card_take(%L)$$, t.k(2))),
+    t.try(format($$select public.card_set_status(%L, %L)$$, t.k(2), t.k(2))),
+    t.try(format($$select public.card_hold(%L, 'x')$$, t.k(2))),
+    t.try(format($$select public.card_archive(%L)$$, t.k(2))),
+    t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(2), t.pid(6))),
+    t.try(format($$select public.card_add_member(%L, %L, 'watcher')$$, t.k(2), t.pid(6))),
+    t.try(format($$select public.project_set_pm(%L, %L)$$, t.proj(), t.pid(2)))
+  ],
+  array['42501', '42501', '42501', '42501', '42501', '42501', '42501', '42501'],
+  'без входа ни одно действие с карточками не вызвать');
+reset role;
+
+-- Роль, которая ещё не началась, ничего не открывает.
+insert into public.role_assignment (person_id, role_key, cell_id, valid_from) values
+  (t.pid(10), 'pm', null, '2099-01-01');
+select t.web(10);
+select is(t.cards(), '', 'человек с ролью, которая ещё не началась, карточек не видит');
+select is(t.try(format($$select public.card_hold(%L, 'рано')$$, t.k(2))), 'card_not_found', '… и действовать с ними не может');
 reset role;
 
 -- Бывший сотрудник теряет видимость, даже если роль не закрыта.

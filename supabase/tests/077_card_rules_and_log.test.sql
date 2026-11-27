@@ -4,7 +4,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(21);
+select plan(24);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -171,6 +171,23 @@ values
 -- ---------------------------------------------------------------------------------------------
 -- Проверки
 -- ---------------------------------------------------------------------------------------------
+
+-- Действия матрицы прав: ключи, канал и стартовые галочки.
+select is((select array_agg(key || ':' || via_bot order by position) from public.permission),
+  array['edit_dictionaries:false', 'manage_projects:false', 'create_cards:false', 'distribute_cards:false',
+        'assign_cards:false', 'hold_cards:true', 'archive_cards:true'],
+  'семь действий; через бота работают только «On hold» и архив');
+select is(
+  (select string_agg(format('%s=%s', q.permission_key, q.roles), ' ' order by q.permission_key)
+   from (select permission_key, string_agg(role_key, ',' order by role_key) as roles
+         from public.role_permission
+         where enabled and permission_key in ('create_cards', 'distribute_cards', 'assign_cards', 'hold_cards', 'archive_cards')
+         group by permission_key) q),
+  'archive_cards=pm assign_cards=founder,pm create_cards=founder,pm,team_lead distribute_cards=founder,pm,team_lead hold_cards=pm',
+  'стартовые галочки новых действий');
+select is((select count(*)::int from public.role_permission
+  where permission_key in ('create_cards', 'distribute_cards', 'assign_cards', 'hold_cards', 'archive_cards')),
+  25, 'у каждой из пяти ролей есть галочка каждого нового действия');
 
 -- Тип карточки: вид и вид работы не меняются, когда карточки этого типа есть (и в архиве тоже).
 insert into public.card_type (id, name, kind, work_class) values

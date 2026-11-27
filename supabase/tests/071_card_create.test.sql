@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(40);
+select plan(47);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -310,6 +310,25 @@ reset role;
 select is((select string_agg(distinct lane_id::text, ',') from public.card where id = t.k(1) or parent_id = t.k(1)),
   t.lane(2)::text, 'стадии объекта переехали в новую тему вместе с ним');
 select is((select name from public.card where id = t.k(2)), 'k02 новое', 'название стадии поменялось');
+
+-- Пустая тема — оставить как есть; тема другого проекта и плохое название — машинные коды.
+insert into public.project (id, name, kind) values ('e7010000-0000-4000-8000-000000000091', 'Карт1 Другой', 'client');
+insert into public.lane (id, project_id, name) values
+  ('e7010000-0000-4000-8000-000000000093', 'e7010000-0000-4000-8000-000000000091', 'Карт1 Чужая тема');
+select t.web(2);
+select is(t.try(format($$select public.card_update(%L, 'k02 ещё новее', null)$$, t.k(2))), 'ok',
+  'без темы карточка переименовывается и остаётся в своей теме');
+select is(t.try(format($$select public.card_update(%L, null, null)$$, t.k(2))), 'ok', 'без названия и темы ничего не меняется');
+select is(t.try(format($$select public.card_update(%L, null, 'e7010000-0000-4000-8000-000000000093')$$, t.k(5))),
+  'lane_other_project', 'в тему другого проекта карточку не перенести');
+select is(t.try(format($$select public.card_update(%L, '   ', null)$$, t.k(5))), 'card_name_invalid', 'пустое название не сохраняется');
+select is(t.try(format($$select public.card_update(%L, %L, null)$$, t.k(5), repeat('я', 201))), 'card_name_invalid',
+  'слишком длинное название не сохраняется');
+select is(t.try(format($$select public.card_create(%L, '  ', %L)$$, t.lane(1), t.type_id('MP asset'))), 'card_name_invalid',
+  'карточку без названия не завести');
+reset role;
+select is((select array[name, lane_id::text] from public.card where id = t.k(2)), array['k02 ещё новее', t.lane(2)::text],
+  'стадия переименована и осталась в теме объекта');
 
 select * from finish();
 rollback;

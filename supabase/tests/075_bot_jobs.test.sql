@@ -1,11 +1,12 @@
--- Очередь заданий бота: бот сам (не от имени человека) берёт задание на время, сообщает результат или
--- неудачу. Эти функции вызывает только учётная запись бота; писать в очередь напрямую не может никто.
+-- Очередь заданий бота: бот сам (не от имени человека) берёт задание на время с ключом, сообщает
+-- результат или неудачу этим ключом. Эти функции вызывает только сама учётная запись бота, без
+-- человека за запросом; писать в очередь напрямую не может никто; проваленное возвращает Founder.
 -- Тест строит свои выдуманные данные и не зависит от файла сидов (в CI он тоже загружен).
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(24);
+select plan(43);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -176,27 +177,47 @@ values
 -- Номер задания «создать тред» карточки n (мимо RLS: бот сам очередь не читает).
 create function t.job(n int) returns bigint language sql security definer
   as $$ select id from public.bot_job where card_id = t.k(n) and kind = 'create_thread' $$;
-grant execute on function t.job(int) to authenticated;
+-- Ключ последней выдачи задания карточки n.
+create function t.token(n int) returns uuid language sql security definer
+  as $$ select lease_token from public.bot_job where card_id = t.k(n) and kind = 'create_thread' $$;
+grant execute on function t.job(int), t.token(int) to authenticated;
+
+-- Отчёт бота о задании карточки n с ключом p_token (по умолчанию — действующий).
+create function t.done(n int, p_result text, p_token uuid default null) returns text language sql as $$
+  select t.try(format($q$select public.bot_job_done(%s, %L, %L)$q$, t.job(n), coalesce(p_token, t.token(n)), p_result))
+$$;
+create function t.fail(n int, p_error text, p_token uuid default null) returns text language sql as $$
+  select t.try(format($q$select public.bot_job_fail(%s, %L, %L)$q$, t.job(n), coalesce(p_token, t.token(n)), p_error))
+$$;
+grant execute on function t.done(int, text, uuid), t.fail(int, text, uuid) to authenticated;
+
+create function t.thread(n int) returns text language sql immutable as $$
+  select format('{"guild_id": "700000000000000001", "thread_id": "7100000000000000%s"}', lpad(n::text, 2, '0'))
+$$;
 
 select is((select string_agg(c.name, ',' order by c.name) from public.bot_job j join public.card c on c.id = j.card_id
   where c.project_id = t.proj() and j.state = 'pending'), 'k01,k05,k06,k07',
   'в очереди треды объектов и стадии без оболочки, стадиям объекта тред не заказан');
 
--- Только учётная запись бота.
+-- Только сама учётная запись бота.
 select t.web(1);
 select is(t.try($$select * from public.bot_job_take(10)$$), 'bot_only', 'Founder не берёт задания бота');
-select is(t.try(format($$select public.bot_job_done(%s, '{}')$$, t.job(1))), 'bot_only', 'Founder не отмечает задание выполненным');
-select is(t.try(format($$select public.bot_job_fail(%s, 'x')$$, t.job(1))), 'bot_only', 'Founder не отмечает неудачу');
+select is(t.done(1, t.thread(1), gen_random_uuid()), 'bot_only', 'Founder не отмечает задание выполненным');
+select is(t.fail(1, 'x', gen_random_uuid()), 'bot_only', 'Founder не отмечает неудачу');
 select is(t.try(format($$update public.bot_job set state = 'done' where id = %s$$, t.job(1))), '42501',
   'очередь не меняется напрямую даже у Founder');
 select t.web(2);
 select is(t.try($$select * from public.bot_job_take(10)$$), 'bot_only', 'PM не берёт задания бота');
-select t.web(6);
-select is(t.try($$select * from public.bot_job_take(10)$$), 'bot_only', 'художник не берёт задания бота');
+select t.bot(2);
+select is(t.try($$select * from public.bot_job_take(10)$$), 'bot_only',
+  'запрос бота от имени человека (с заголовком Discord) задания не берёт');
 reset role;
+select set_config('request.jwt.claims', jsonb_build_object('sub', t.uid(99), 'role', 'authenticated')::text, true);
+select set_config('request.headers', jsonb_build_object('x-mop-discord-user-id', '799999999999999999')::text, true);
+select is(t.try($$select * from public.bot_job_take(10)$$), 'bot_only',
+  '… даже если Discord в заголовке не принадлежит никому в MOP');
 
 -- Бот берёт задания.
--- Вход бота (утверждения JWT) остаётся и после reset role: функция смотрит на учётную запись входа.
 select t.botself();
 reset role;
 create temporary table taken on commit drop as select * from public.bot_job_take(10);
@@ -204,20 +225,22 @@ select is((select string_agg(payload ->> 'card_name', ',' order by job_id) from 
   (t.k(1), t.k(5), t.k(6), t.k(7))), 'k01,k05,k06,k07', 'бот получил задания с названием карточки');
 select is((select array[payload ->> 'project_name', payload ->> 'lane_name', payload ->> 'card_type'] from taken where card_id = t.k(1)),
   array['Карт5 Проект', 'Карт5 Промзона', 'MP asset'], 'в задании всё, что нужно для треда: проект, тема, тип');
-select is((select array[state, attempts::text] from public.bot_job where id = t.job(1)), array['taken', '1'],
-  'взятое задание помечено и считает попытки');
+select is((select array[state, attempts::text, (lease_token = (select lease_token from taken where card_id = t.k(1)))::text]
+  from public.bot_job where id = t.job(1)), array['taken', '1', 'true'],
+  'взятое задание помечено, попытка засчитана при выдаче, ключ выдан боту');
 select t.botself();
 select is(t.n(format($$select * from public.bot_job_take(10) where card_id in (%L, %L, %L, %L)$$,
-  t.k(1), t.k(5), t.k(6), t.k(7))), 0,
-  'взятые задания второй раз не выдаются, пока не истёк срок');
+  t.k(1), t.k(5), t.k(6), t.k(7))), 0, 'взятые задания второй раз не выдаются, пока не истёк срок');
 select is(t.cards(), '', 'бот сам по себе карточек не видит: ему хватает задания');
 
--- Готово: тред записан в карточку.
-select is(t.try(format($$select public.bot_job_done(%s, '{"guild_id": "700000000000000001", "thread_id": "710000000000000001"}')$$,
-  t.job(1))), 'ok', 'бот сообщает, что тред создан');
-select is(t.try(format($$select public.bot_job_done(%s, '{}')$$, t.job(1))), 'bot_job_not_found',
-  'выполненное задание второй раз не закрыть');
-select is(t.try($$select public.bot_job_done(-1, '{}')$$), 'bot_job_not_found', 'несуществующее задание не закрыть');
+-- Готово: тред записан в карточку — только с номерами треда и действующим ключом.
+select is(t.done(1, '{}'), 'bot_job_result_invalid', 'задание «создать тред» без треда не закрыть');
+select is(t.done(1, '{"guild_id": "1", "thread_id": "x"}'), 'bot_job_result_invalid', '… и с кривыми номерами тоже');
+select is(t.done(1, t.thread(1), gen_random_uuid()), 'bot_job_lease_invalid', 'чужим ключом задание не закрыть');
+select is(t.done(1, t.thread(1)), 'ok', 'бот сообщает, что тред создан');
+select is(t.done(1, t.thread(2)), 'bot_job_not_found', 'выполненное задание не перезаписать');
+select is(t.try(format($$select public.bot_job_done(-1, %L, '{}')$$, gen_random_uuid())), 'bot_job_not_found',
+  'несуществующее задание не закрыть');
 reset role;
 select is((select array[discord_guild_id, discord_thread_id] from public.card where id = t.k(1)),
   array['700000000000000001', '710000000000000001'], 'в карточке ссылка на тред');
@@ -225,33 +248,67 @@ select is(
   (select array[l.via, coalesce(l.actor_person_id::text, 'нет'), l.new_data ->> 'discord_thread_id']
    from public.change_log l where l.table_name = 'card' and l.row_key ->> 'id' = t.k(1)::text and l.action = 'update'),
   array['bot', 'нет', '710000000000000001'], 'запись треда в журнале: через бота, не от имени человека');
-select is((select state from public.bot_job where id = t.job(1)), 'done', 'задание выполнено');
+select is((select array[state, coalesce(lease_token::text, 'нет')] from public.bot_job where id = t.job(1)),
+  array['done', 'нет'], 'задание выполнено, ключ погашен');
 
 -- Тред у карточки бывает один.
-update public.card set discord_guild_id = '700000000000000001', discord_thread_id = '710000000000000005' where id = t.k(5);
+update public.card set discord_guild_id = '700000000000000001', discord_thread_id = '710000000000000055' where id = t.k(5);
 select t.botself();
-select is(t.try(format($$select public.bot_job_done(%s, '{"guild_id": "700000000000000001", "thread_id": "710000000000000009"}')$$,
-  t.job(5))), 'thread_already_set', 'второй тред карточке не записать');
+select is(t.done(5, t.thread(5)), 'thread_already_set', 'второй тред карточке не записать');
 
--- Неудача: задание возвращается в очередь, после пятой попытки — failed.
-select is(t.try(format($$select public.bot_job_fail(%s, 'Discord недоступен')$$, t.job(6))), 'ok', 'бот сообщает о неудаче');
+-- Неудача: задание возвращается в очередь.
+select is(t.fail(6, 'Discord недоступен', gen_random_uuid()), 'bot_job_lease_invalid', 'чужим ключом о неудаче не сообщить');
+select is(t.fail(6, 'Discord недоступен'), 'ok', 'бот сообщает о неудаче');
 reset role;
-select is((select array[state, error] from public.bot_job where id = t.job(6)), array['pending', 'Discord недоступен'],
-  'задание вернулось в очередь с текстом ошибки');
--- Бот упал, не ответив: срок взятия истёк — задание выдаётся снова.
+select is((select array[state, error, coalesce(lease_token::text, 'нет')] from public.bot_job where id = t.job(6)),
+  array['pending', 'Discord недоступен', 'нет'], 'задание вернулось в очередь с текстом ошибки');
+
+-- Бот упал, не ответив: срок истёк — задание выдаётся снова с новым ключом, старый ключ не годится.
+create temporary table old_token on commit drop as select t.token(7) as token;
 update public.bot_job set taken_until = now() - interval '1 minute' where id = t.job(7);
 select t.botself();
+select is(t.done(7, t.thread(7)), 'bot_job_lease_invalid', 'после истечения срока отчёт не принимается');
 select is(t.n(format($$select * from public.bot_job_take(10) where job_id in (%s, %s)$$, t.job(6), t.job(7))), 2,
   'возвращённое и просроченное задания выдаются снова');
+select is(t.done(7, t.thread(7), (select token from old_token)), 'bot_job_lease_invalid',
+  'отчёт со старым ключом после повторной выдачи не проходит');
 reset role;
+select is((select attempts from public.bot_job where id = t.job(7)), 2, 'каждая выдача — попытка');
+
+-- Попытки кончились: просроченное задание больше не выдаётся, а уходит в failed.
+update public.bot_job set attempts = 5, taken_until = now() - interval '1 minute' where id = t.job(7);
+select t.botself();
+select is(t.n(format($$select * from public.bot_job_take(10) where job_id = %s$$, t.job(7))), 0,
+  'задание, исчерпавшее попытки, не выдаётся снова');
+reset role;
+select is((select state from public.bot_job where id = t.job(7)), 'failed', '… а становится failed');
 update public.bot_job set attempts = 5 where id = t.job(6);
 select t.botself();
-select public.bot_job_fail(t.job(6), 'снова');
+select is(t.fail(6, 'снова'), 'ok', 'бот сообщает о пятой неудаче');
 reset role;
 select is((select state from public.bot_job where id = t.job(6)), 'failed', 'после пятой попытки задание failed');
 
+-- Вернуть проваленное: только Founder, только веб.
+select t.web(2);
+select is(t.try(format($$select public.bot_job_retry(%s)$$, t.job(6))), 'action_denied', 'PM проваленное задание не возвращает');
+select t.bot(4);
+select is(t.try(format($$select public.bot_job_retry(%s)$$, t.job(6))), 'web_only', 'через бота задание не вернуть');
+select t.web(1);
+select is(t.try(format($$select public.bot_job_retry(%s)$$, t.job(1))), 'bot_job_not_failed', 'выполненное задание не возвращается');
+select is(t.try($$select public.bot_job_retry(-1)$$), 'bot_job_not_found', 'несуществующее задание не вернуть');
+select is(t.try(format($$select public.bot_job_retry(%s)$$, t.job(6))), 'ok', 'Founder возвращает проваленное задание в очередь');
+reset role;
+select is((select array[state, attempts::text] from public.bot_job where id = t.job(6)), array['pending', '0'],
+  'задание снова в очереди, попытки с нуля');
+
+-- Без входа и без роли.
 select t.web(9);
 select is(t.try($$select * from public.bot_job_take(1)$$), 'bot_only', 'вошедший без роли не берёт задания');
+reset role;
+select t.logout();
+set local role anon;
+select is(t.try($$select * from public.bot_job_take(1)$$), '42501', 'без входа функции очереди не вызвать');
+select is(t.try(format($$select public.bot_job_retry(%s)$$, 1)), '42501', '… и возврат задания тоже');
 reset role;
 
 select * from finish();

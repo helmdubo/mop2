@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(32);
+select plan(37);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -188,6 +188,10 @@ select is(t.try(format($$select public.card_hold(%L, 'ещё раз')$$, t.k(2))
 select is(t.try(format($$select public.card_hold(%L, '   ')$$, t.k(3))), 'on_hold_reason_required', 'без причины «On hold» не ставится');
 select is(t.try(format($$select public.card_hold(%L, null)$$, t.k(3))), 'on_hold_reason_required', '… и с пустой причиной тоже');
 select is(t.try(format($$select public.card_release(%L)$$, t.k(3))), 'card_not_on_hold', 'снять можно только поставленную отметку');
+select is(t.try(format($$select public.card_hold(%L, %L)$$, t.k(3), repeat('я', 501))), 'on_hold_reason_too_long',
+  'причина длиннее 500 знаков не сохраняется');
+select is(t.try(format($$select public.card_release(%L, %L)$$, t.k(2), repeat('я', 501))), 'on_hold_reason_too_long',
+  '… и при снятии тоже');
 select t.bot(4);
 select is(t.try(format($$select public.card_hold(%L, 'жду модель')$$, t.k(3))), 'ok', 'Cell Lead ставит «On hold» в своей ячейке через бота');
 select is(t.try(format($$select public.card_release(%L, 'модель пришла')$$, t.k(2))), 'ok', 'Cell Lead снимает «On hold» в своей ячейке');
@@ -217,6 +221,7 @@ select throws_ok(format($$update public.on_hold_change set reason = 'иначе'
   'history_append_only', 'историю «On hold» не исправить даже прямым запросом');
 select throws_ok(format($$delete from public.on_hold_change where card_id = %L$$, t.k(2)), '42501',
   'history_append_only', 'историю «On hold» не удалить');
+select throws_ok($$truncate public.on_hold_change$$, '42501', 'history_append_only', 'историю «On hold» не очистить');
 
 -- Архив.
 select t.bot(2);
@@ -226,6 +231,13 @@ select is((select array[c.is_archived::text, public.is_on_board(c)::text] from p
   array['true', 'false'], 'объект в архиве и не на доске');
 select is((select array[c.is_archived::text, public.is_on_board(c)::text] from public.card c where c.id = t.k(2)),
   array['false', 'false'], 'его стадия ушла с доски вместе с ним, но сама в архив не попала');
+select t.bot(6);
+select is(t.try(format($$select public.card_take(%L)$$, t.k(2))), 'card_archived',
+  'стадию объекта в архиве в работу не взять');
+select t.web(2);
+select is(t.try(format($$select public.card_hold(%L, 'архив')$$, t.k(3))), 'card_archived',
+  'на стадию объекта в архиве «On hold» не поставить');
+reset role;
 select t.web(6);
 select is(t.cards(), 'k01,k02', 'карточка в архиве не удалена: художник по-прежнему её видит');
 select is(t.try(format($$select public.card_archive(%L)$$, t.k(2))), 'action_denied', 'художник не убирает в архив');
