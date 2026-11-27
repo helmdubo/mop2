@@ -83,6 +83,14 @@ test('a request that does not answer in time ends in a timeout error', async () 
   }
 });
 
+test('a call that hangs before any request (token lookup) still ends in a timeout error', async () => {
+  // Ни сигнал, ни ответ: так выглядит зависшее получение ключа сессии внутри supabase-js.
+  await assert.rejects(
+    callWithSession(() => new Promise<RpcResult>(() => {}), () => Promise.resolve(), 30),
+    (error: unknown) => error instanceof MopError && error.code === 'timeout',
+  );
+});
+
 test('signing in that hangs ends in a timeout error', async () => {
   await assert.rejects(
     withTimeout(new Promise<void>(() => {}), 30),

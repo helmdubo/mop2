@@ -402,7 +402,7 @@ test('an unexpected failure ends in the fixed private text', async () => {
 // /showing
 // ---------------------------------------------------------------------------------------------
 
-function showingRun(attachment: FakeOptions['attachment'], note: string | null = null) {
+function showingRun(attachment: FakeOptions['attachment'], note: string | null = null, answer?: Whoami | Error) {
   const { interaction, rec } = fakeInteraction({
     kind: 'chat',
     place: 'post',
@@ -410,7 +410,7 @@ function showingRun(attachment: FakeOptions['attachment'], note: string | null =
     strings: { note },
     attachment,
   });
-  const { mop, calls } = fakeMop();
+  const { mop, calls } = fakeMop(answer);
   const net = fakeFetch();
   return { interaction, rec, calls, net, run: () => handleInteraction(interaction, ctxWith(mop, net.fetch)) };
 }
@@ -422,7 +422,11 @@ test('/showing posts one bot message with its own copy of the image and reports 
   const posts = s.rec.sends.filter((x) => x.where === 'channel.send');
   assert.equal(posts.length, 1);
   const post = posts[0]?.payload ?? {};
-  assert.equal(post.content, t('showing.captionWithNote', { note: 'front view' }));
+  assert.equal(
+    post.content,
+    `${t('showing.caption', { author: 'Test Artist' })}\n${t('showing.note', { author: 'Test Artist', note: 'front view' })}`,
+  );
+  assert.equal(post.flags, MessageFlags.SuppressEmbeds);
   const files = post.files as { name?: string }[];
   assert.equal(files.length, 1);
   assert.equal(files[0]?.name, 'showing.png');
@@ -431,7 +435,47 @@ test('/showing posts one bot message with its own copy of the image and reports 
   assert.match(answer, /2038-01-19T03:14:07\.000Z/);
   assert.ok(!answer.includes(CDN_HOST), 'a link was shown');
   assert.ok(!logs.join('\n').includes(CDN_HOST), 'a link was logged');
-  assert.deepEqual(s.calls.ids, []);
+  assert.deepEqual(s.calls.ids, [AUTHOR]);
+});
+
+test('/showing shows the note as the author text, with no markup, links or mentions', async () => {
+  const note = `**bold** [click](https://fake.example.test) [two](https://fake.example.test/2) \`\`\`js\ncode\n\`\`\` @everyone @here <@&500000000000000001> <@${SOMEONE_ELSE}> <#${TEXT_OUT}> # heading`;
+  const s = showingRun({ url: USER_IMAGE_URL, contentType: 'image/png', size: 100 }, note);
+  await s.run();
+  const post = s.rec.sends.find((x) => x.where === 'channel.send')?.payload ?? {};
+  const content = String(post.content);
+  const [caption, noteLine = '', ...rest] = content.split('\n');
+  assert.equal(caption, t('showing.caption', { author: 'Test Artist' }));
+  assert.deepEqual(rest, [], 'the note must stay on one line');
+  assert.ok(noteLine?.startsWith('> Note from Test Artist: '));
+  const shown = noteLine.slice('> Note from Test Artist: '.length);
+  assert.ok(!/(?<!\\)\*\*/.test(shown), 'bold is live');
+  assert.ok(!/(?<!\\)[[\]]/.test(shown), 'a masked link bracket is live');
+  assert.ok(shown.includes('\\[click\\]') && shown.includes('\\[two\\]'), 'masked links are not escaped');
+  assert.ok(!/(?<!\\)```/.test(shown), 'code fence is live');
+  assert.ok(!/@(everyone|here)/.test(shown), '@everyone or @here is live');
+  assert.ok(!/<[@#]/.test(shown), 'a user, role or channel mention is live');
+  assert.deepEqual(post.allowedMentions, { parse: [] });
+  assert.equal(post.flags, MessageFlags.SuppressEmbeds);
+});
+
+test('/showing from an account MOP does not know, or one without rights, posts and downloads nothing', async () => {
+  const unknown = { ...knownArtist(), person: null, roles: [] } as unknown as Whoami;
+  const noRights = { ...knownArtist(), roles: [] } as unknown as Whoami;
+  const cases: [Whoami | Error, string][] = [
+    [unknown, t('whoami.unknownAccount')],
+    [noRights, t('whoami.noRights', { name: 'Test Artist' })],
+    [new Error('down'), t('common.mopUnavailable')],
+  ];
+  for (const [answer, expected] of cases) {
+    const s = showingRun({ url: USER_IMAGE_URL, contentType: 'image/png', size: 100 }, 'n', answer);
+    await s.run();
+    assert.equal(lastContent(s.rec), expected);
+    assert.deepEqual(s.net.urls, []);
+    assert.equal(s.rec.sends.filter((x) => x.where === 'channel.send').length, 0);
+    assert.equal(s.rec.accessed.has('options'), false, 'the command fields were read');
+    logs.length = 0;
+  }
 });
 
 test('/showing refuses anything but an image, and too large images, without downloading', async () => {

@@ -14,9 +14,3 @@ export function parseCdnExpiry(url: string): Date | null {
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   return new Date(seconds * 1000);
 }
-
-// Вложение считается картинкой по типу содержимого, а если типа нет — по размерам.
-export function isImageAttachment(att: { contentType: string | null; width: number | null }): boolean {
-  if (att.contentType) return att.contentType.toLowerCase().startsWith('image/');
-  return att.width !== null && att.width > 0;
-}

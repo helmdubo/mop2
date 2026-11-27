@@ -17,6 +17,7 @@ export const LIMITS = {
   logworkComment: 1000,
   logworkDate: 10,
   showingNote: 200,
+  authorName: 100,
 } as const;
 
 // Комментарий к записи времени обязателен: из одних пробелов он не считается.

@@ -58,12 +58,28 @@ export async function downloadShowingImage(fetchImpl: FetchLike, url: string): P
     signal: AbortSignal.timeout(SHOWING_DOWNLOAD_TIMEOUT_MS),
     redirect: 'error',
   });
-  if (!response.ok) throw new Error('attachment download failed');
+  if (!response.ok || !response.body) throw new Error('attachment download failed');
   const declared = Number(response.headers.get('content-length') ?? '0');
-  if (declared > SHOWING_MAX_BYTES) return 'too_large';
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length === 0) throw new Error('attachment is empty');
-  return bytes.length > SHOWING_MAX_BYTES ? 'too_large' : bytes;
+  if (declared > SHOWING_MAX_BYTES) {
+    await response.body.cancel();
+    return 'too_large';
+  }
+  // Читаем по частям и бросаем, как только предел пройден: заявленному размеру не верим.
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > SHOWING_MAX_BYTES) {
+      await reader.cancel();
+      return 'too_large';
+    }
+    chunks.push(value);
+  }
+  if (total === 0) throw new Error('attachment is empty');
+  return Buffer.concat(chunks);
 }
 
 export function timeLeft(until: Date, now: Date): { h: number; m: number } {

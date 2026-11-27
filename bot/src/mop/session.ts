@@ -30,17 +30,27 @@ export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+// Предел покрывает весь вызов, а не только сетевой запрос: supabase-js перед запросом сам берёт
+// (и при необходимости обновляет) ключ сессии, и этот шаг сигналом не прерывается. Когда время
+// вышло, сигнал прерывает запрос, а вызывающий сразу получает ошибку timeout; зависшее обновление
+// ключа, если оно было, доработает в фоне, но ответа человеку уже не задерживает.
 async function attempt(call: (signal: AbortSignal) => PromiseLike<RpcResult>, ms: number): Promise<RpcResult> {
-  const signal = AbortSignal.timeout(ms);
-  let result: RpcResult;
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new MopError('timeout'));
+    }, ms);
+  });
   try {
-    result = await call(signal);
+    return await Promise.race([Promise.resolve(call(controller.signal)), timeout]);
   } catch (error) {
-    if (signal.aborted) throw new MopError('timeout');
+    if (controller.signal.aborted) throw new MopError('timeout');
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  if (signal.aborted) throw new MopError('timeout');
-  return result;
 }
 
 export async function callWithSession(

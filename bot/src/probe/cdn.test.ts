@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isImageAttachment, parseCdnExpiry } from './cdn.js';
+import { parseCdnExpiry } from './cdn.js';
 
 // Выдуманная ссылка того же вида, что у вложений Discord.
 const fakeUrl = (query: string) => `https://cdn.example.test/attachments/1/2/shot.png?${query}`;
@@ -18,13 +18,4 @@ test('no or broken ex gives no date', () => {
   assert.equal(parseCdnExpiry(fakeUrl('ex=0')), null);
   assert.equal(parseCdnExpiry(fakeUrl('ex=1234567890abcdef')), null);
   assert.equal(parseCdnExpiry('not a url'), null);
-});
-
-test('image attachments are recognised by type, then by size', () => {
-  assert.equal(isImageAttachment({ contentType: 'image/png', width: 100 }), true);
-  assert.equal(isImageAttachment({ contentType: 'IMAGE/JPEG', width: null }), true);
-  assert.equal(isImageAttachment({ contentType: 'application/pdf', width: null }), false);
-  assert.equal(isImageAttachment({ contentType: 'video/mp4', width: 640 }), false);
-  assert.equal(isImageAttachment({ contentType: null, width: 640 }), true);
-  assert.equal(isImageAttachment({ contentType: null, width: null }), false);
 });

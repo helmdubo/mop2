@@ -38,6 +38,7 @@ import {
 } from '../probe/showing.js';
 import { parseDuration, splitMinutes } from '../probe/time.js';
 import { COMMAND, FIELD, MODAL } from './definitions.js';
+import { inertText } from './inert.js';
 import { placeOf } from './place.js';
 
 export type { FetchLike };
@@ -246,6 +247,16 @@ const MB = 1024 * 1024;
 
 async function showing(interaction: ChatInputCommandInteraction, ctx: Context) {
   await interaction.deferReply({ flags: EPHEMERAL });
+
+  // Сначала MOP: кто это. Неизвестному или безправному аккаунту — те же ответы, что у /whoami,
+  // и ничего не скачивается и не публикуется.
+  const me = await askMop(interaction, ctx);
+  if (!me) return sayPrivately(interaction, t('common.mopUnavailable'));
+  if (!me.person) return sayPrivately(interaction, t('whoami.unknownAccount'));
+  if (me.roles.length === 0) {
+    return sayPrivately(interaction, t('whoami.noRights', { name: me.person.display_name }));
+  }
+
   const image = interaction.options.getAttachment('image', true);
   const check = checkShowingAttachment({ contentType: image.contentType, size: image.size });
   const mb = SHOWING_MAX_BYTES / MB;
@@ -259,11 +270,18 @@ async function showing(interaction: ChatInputCommandInteraction, ctx: Context) {
   const bytes = await downloadShowingImage(ctx.fetch ?? fetch, image.url);
   if (bytes === 'too_large') return sayPrivately(interaction, t('showing.tooLarge', { mb }));
 
-  const note = interaction.options.getString('note')?.trim();
+  // Автор называется именем из MOP; подпись — его текст, показанный без оформления, отдельной
+  // цитатой под строкой бота. Превью ссылок в этом сообщении выключены.
+  const author = inertText(me.person.display_name, LIMITS.authorName);
+  const rawNote = interaction.options.getString('note');
+  const note = rawNote ? inertText(rawNote, LIMITS.showingNote) : '';
+  const lines = [t('showing.caption', { author })];
+  if (note) lines.push(t('showing.note', { author, note }));
   const posted = await channel.send({
-    content: note ? t('showing.captionWithNote', { note }) : t('showing.caption'),
+    content: lines.join('\n'),
     files: [new AttachmentBuilder(bytes, { name: check.fileName })],
     allowedMentions: NO_MENTIONS,
+    flags: MessageFlags.SuppressEmbeds,
   });
 
   const copy = [...posted.attachments.values()][0];
