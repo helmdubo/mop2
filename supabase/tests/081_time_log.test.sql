@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(48);
+select plan(57);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -82,10 +82,11 @@ grant execute on all functions in schema t to authenticated, anon;
 -- ---------------------------------------------------------------------------------------------
 -- Люди: 1 Founder, 2 PM, 3 Team Lead, 4 лид ячейки 1, 5 лид ячейки 2, 6 и 7 художники ячейки 1,
 -- 8 художник ячейки 2, 9 бывший сотрудник, 10 художник с поясом Pacific/Kiritimati (UTC+14),
--- 11 художник с поясом Pacific/Pago_Pago (UTC−11), 12 перешёл из ячейки 1 в ячейку 2 позавчера.
+-- 11 художник с поясом Pacific/Pago_Pago (UTC−11), 12 перешёл из ячейки 1 в ячейку 2 позавчера,
+-- 13 был лидом ячейки 3 до пяти дней назад, теперь художник ячейки 2.
 
 insert into auth.users (id, email)
-select t.uid(n), format('p%s@time1.example', n) from unnest(array[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 99]) n;
+select t.uid(n), format('p%s@time1.example', n) from unnest(array[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 99]) n;
 
 insert into public.cell (id, name) values
   (t.cell(1), 'Время1 Альфа'), (t.cell(2), 'Время1 Бета'), (t.cell(3), 'Время1 Гамма');
@@ -95,10 +96,10 @@ select t.pid(n), 'Время1 человек ' || n,
   case n when 10 then 'KI' when 11 then 'AS' else 'RU' end,
   case n when 10 then 'Pacific/Kiritimati' when 11 then 'Pacific/Pago_Pago' else 'Europe/Moscow' end,
   case n when 9 then 'former' else 'employee' end
-from generate_series(1, 12) n;
+from generate_series(1, 13) n;
 
 insert into public.person_contact (person_id, email, discord_user_id, user_id)
-select t.pid(n), format('p%s@time1.example', n), t.dc(n), t.uid(n) from generate_series(1, 12) n;
+select t.pid(n), format('p%s@time1.example', n), t.dc(n), t.uid(n) from generate_series(1, 13) n;
 
 insert into public.bot_account (user_id, name) values (t.uid(99), 'Время1 бот');
 
@@ -106,6 +107,7 @@ insert into public.role_assignment (person_id, role_key, cell_id, valid_from, va
   (t.pid(1), 'founder', null, '2020-01-01', null),
   (t.pid(2), 'pm', null, '2020-01-01', null),
   (t.pid(3), 'team_lead', null, '2020-01-01', null),
+  (t.pid(4), 'artist', t.cell(1), '2019-01-01', '2019-12-31'),
   (t.pid(4), 'cell_lead', t.cell(1), '2020-01-01', null),
   (t.pid(5), 'cell_lead', t.cell(2), '2020-01-01', null),
   (t.pid(6), 'artist', t.cell(1), '2020-01-01', null),
@@ -115,7 +117,9 @@ insert into public.role_assignment (person_id, role_key, cell_id, valid_from, va
   (t.pid(10), 'artist', t.cell(3), '2020-01-01', null),
   (t.pid(11), 'artist', t.cell(3), '2020-01-01', null),
   (t.pid(12), 'artist', t.cell(1), '2020-01-01', t.today(12) - 3),
-  (t.pid(12), 'artist', t.cell(2), t.today(12) - 2, null);
+  (t.pid(12), 'artist', t.cell(2), t.today(12) - 2, null),
+  (t.pid(13), 'cell_lead', t.cell(3), '2020-01-01', t.today(13) - 5),
+  (t.pid(13), 'artist', t.cell(2), t.today(13) - 4, null);
 
 insert into public.project (id, name, kind) values (t.proj(), 'Время1 Проект', 'client');
 insert into public.lane (id, project_id, name) values (t.lane(), t.proj(), 'Время1 Тема');
@@ -135,7 +139,9 @@ values
   (t.k(5), t.proj(), t.lane(), t.type_id('Task'), 'k05', t.cell(1), t.pid(6), null, t.status_id('New'), true, false, false),
   (t.k(6), t.proj(), t.lane(), t.type_id('Task'), 'k06', t.cell(1), t.pid(6), null, t.status_id('New'), false, true, false),
   (t.k(7), t.proj(), t.lane(), t.type_id('Task'), 'k07', t.cell(1), t.pid(12), null, t.status_id('New'), false, false, false),
-  (t.k(8), t.proj(), t.lane(), t.type_id('Дейли'), 'k08', null, null, null, t.status_id('New'), false, false, true);
+  (t.k(8), t.proj(), t.lane(), t.type_id('Дейли'), 'k08', null, null, null, t.status_id('New'), false, false, true),
+  (t.k(9), t.proj(), t.lane(), t.type_id('Task'), 'k09', t.cell(1), t.pid(7), null, t.status_id('New'), false, false, false),
+  (t.k(10), t.proj(), t.lane(), t.type_id('Task'), 'k10', t.cell(3), t.pid(10), null, t.status_id('New'), false, false, false);
 insert into public.card (id, project_id, lane_id, parent_id, card_type_id, name, cell_id, assignee_id, status_id)
 values
   (t.k(2), t.proj(), t.lane(), t.k(1), t.type_id('lod00'), 'k02', t.cell(1), t.pid(6), t.status_id('New')),
@@ -233,6 +239,38 @@ select is(t.log(7, '2h', 'm12-k07-after-move', (t.today(12) - 1)::text), 'card_n
   'день после перехода на карточку старой ячейки — нет');
 select is(t.log(7, '2h', 'm12-k07-move-day', (t.today(12) - 2)::text), 'card_not_found',
   'день перехода — уже новая ячейка: нет');
+
+-- В день работы у автора должна была действовать хоть одна роль: опечатка в годе и дни до прихода
+-- в студию не проходят ни на постоянную карточку, ни исполнителю.
+select t.bot(6);
+select is(t.log(8, '1h', 'a6-year-one', '0001-01-01'), 'work_day_no_role', 'опечатка в годе — нет');
+select is(t.log(8, '1h', 'a6-before-start', '2019-12-31'), 'work_day_no_role', 'день до первой роли — нет');
+select t.bot(7);
+select is(t.log(4, '1h', 'a7-executor-before-start', '2019-06-01'), 'work_day_no_role',
+  'исполнителю — тоже нет');
+
+-- Давности нет (решение Founder 2026-11-27): давний день записывается и помечается «внесено позже».
+select t.bot(6);
+select is(t.log(8, '3h', 'a6-48-days', (t.today(6) - 48)::text), 'ok', 'день 48 дней назад записывается');
+reset role;
+select is((select entered_on - work_date from public.time_entry where comment = 'a6-48-days'), 48,
+  'и помечен «внесено через 48 дней»');
+
+-- Известные границы (поведение закреплено, не меняется). Карточку передали другому: прежний
+-- ответственный прошлый день на неё не пишет, пока его не добавили исполнителем.
+select t.bot(6);
+select is(t.log(9, '1h', 'a6-k09-handed-over', (t.today(6) - 1)::text), 'card_not_found',
+  'карточку передали другому — прежний ответственный вчерашний день на неё не пишет');
+reset role;
+insert into public.card_member (card_id, person_id, kind) values (t.k(9), t.pid(6), 'executor');
+select t.bot(6);
+select is(t.log(9, '1h', 'a6-k09-executor', (t.today(6) - 1)::text), 'ok', 'добавили исполнителем — пишет');
+-- Бывший лид ячейки пишет день своего срока на карточку этой ячейки, хотя карточку уже не видит.
+select t.bot(13);
+select is(t.log(10, '1h', 'l13-k10-in-term', (t.today(13) - 7)::text), 'ok',
+  'бывший лид ячейки записывает день своего срока на её карточку');
+select is(t.log(10, '1h', 'l13-k10-after-term', (t.today(13) - 2)::text), 'card_not_found',
+  'день после срока — нет');
 
 -- ---------------------------------------------------------------------------------------------
 -- Комментарий и время

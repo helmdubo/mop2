@@ -408,6 +408,7 @@ export const en = {
   'error.db.time_day_cap': 'This would make more than 24 hours on that day',
   'error.db.work_day_invalid': 'Write the day as YYYY-MM-DD, DD.MM.YYYY or DD.MM, and use a real date',
   'error.db.work_day_future': 'This day has not come yet: time can be logged only for today or earlier',
+  'error.db.work_day_no_role': 'You had no role in MOP on that day: check the date',
   'error.db.time_comment_required': 'Add a comment: what was the time spent on',
   'error.db.time_comment_too_long': 'The comment is too long: at most 1000 characters',
   'error.db.time_reason_required': 'Give a reason to correct someone else’s time record',

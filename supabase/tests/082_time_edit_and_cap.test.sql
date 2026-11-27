@@ -12,7 +12,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(44);
+select plan(45);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -112,12 +112,13 @@ grant execute on all functions in schema t to authenticated, anon;
 -- Выдуманные данные
 -- ---------------------------------------------------------------------------------------------
 -- Люди: 1 Founder, 2 PM проекта 1, 3 PM проекта 2, 4 лид ячейки 1, 6 и 7 художники ячейки 1
--- (у 7 роль с 10 дней назад), 8 Team Lead, 10 художник ячейки 1 с поясом Pacific/Kiritimati.
+-- (у 7 роль с 10 дней назад, до неё — художник ячейки 2 с 30 по 11 дней назад), 8 Team Lead,
+-- 10 художник ячейки 1 с поясом Pacific/Kiritimati.
 
 insert into auth.users (id, email)
 select t.uid(n), format('p%s@time2.example', n) from unnest(array[1, 2, 3, 4, 6, 7, 8, 10, 99]) n;
 
-insert into public.cell (id, name) values (t.cell(1), 'Время2 Альфа');
+insert into public.cell (id, name) values (t.cell(1), 'Время2 Альфа'), (t.cell(2), 'Время2 Бета');
 
 insert into public.person (id, display_name, country_code, timezone)
 select t.pid(n), 'Время2 человек ' || n,
@@ -139,6 +140,9 @@ insert into public.role_assignment (person_id, role_key, cell_id, valid_from) va
   (t.pid(7), 'artist', t.cell(1), t.today(7) - 10),
   (t.pid(8), 'team_lead', null, '2020-01-01'),
   (t.pid(10), 'artist', t.cell(1), '2020-01-01');
+
+insert into public.role_assignment (person_id, role_key, cell_id, valid_from, valid_to) values
+  (t.pid(7), 'artist', t.cell(2), t.today(7) - 30, t.today(7) - 11);
 
 insert into public.project (id, name, kind, pm_person_id) values
   (t.proj(1), 'Время2 Проект 1', 'client', t.pid(2)),
@@ -203,6 +207,8 @@ select is(t.edit('own', '3h'), 'action_denied', 'в вебе без галочк
 select t.bot(7);
 select is(t.edit('a7-k01', null, (t.today(7) - 20)::text), 'time_card_not_allowed',
   'перенос на день, когда у автора не было права на карточку, — нет');
+select is(t.edit('a7-k01', null, (t.today(7) - 40)::text), 'work_day_no_role',
+  'перенос на день, когда у автора не было никакой роли в MOP, — нет');
 select t.bot(6);
 select is(t.void('own-void'), 'ok', 'автор отменяет свою запись без причины');
 select is(t.void('own-void'), 'time_entry_voided', 'отменённую второй раз не отменить');

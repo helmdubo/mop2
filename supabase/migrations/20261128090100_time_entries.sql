@@ -96,7 +96,10 @@ declare
   v_mins integer;
   v_total integer;
 begin
-  v_match := regexp_match(coalesce(p_text, ''), '^\s*(?:([0-9]{1,4})\s*h)?\s*(?:([0-9]{1,4})\s*m)?\s*$', 'i');
+  -- Длинный текст не разбирается вовсе: настоящее время короче 64 знаков даже с пробелами.
+  if length(coalesce(p_text, '')) <= 64 then
+    v_match := regexp_match(coalesce(p_text, ''), '^\s*(?:([0-9]{1,4})\s*h)?\s*(?:([0-9]{1,4})\s*m)?\s*$', 'i');
+  end if;
   if v_match is null or (v_match[1] is null and v_match[2] is null) then
     raise exception 'time_format_invalid'
       using errcode = '22023',
@@ -156,6 +159,12 @@ declare
 begin
   if v_text = '' then
     return p_today;
+  end if;
+  -- Длинный текст не разбирается вовсе: настоящий день короче 64 знаков даже с пробелами.
+  if length(coalesce(p_text, '')) > 64 then
+    raise exception 'work_day_invalid'
+      using errcode = '22023',
+            detail = 'A work day is written as YYYY-MM-DD, DD.MM.YYYY or DD.MM and must be a real date';
   end if;
   v_match := regexp_match(v_text, '^([0-9]{4})-([0-9]{2})-([0-9]{2})$');
   if v_match is not null then
@@ -294,6 +303,32 @@ as $$
         )
     )
   )
+$$;
+
+-- В день работы у автора должна была действовать хоть одна роль в MOP: иначе это опечатка в дате
+-- (0001-01-01, не тот год) или день до прихода в студию. Все пути записи дня (time_log и перенос дня
+-- в time_edit) проходят через эту функцию: другая граница дня добавлялась бы проверкой здесь.
+-- Границы давности нет (решение Founder 2026-11-27): любой прошлый день, в который у автора была
+-- роль, записывается и помечается «внесено через N дней».
+create function private.check_work_day_allowed(p_person_id uuid, p_day date)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.role_assignment ra
+    where ra.person_id = p_person_id
+      and ra.valid_from <= p_day
+      and (ra.valid_to is null or ra.valid_to >= p_day)
+  ) then
+    raise exception 'work_day_no_role'
+      using errcode = '23514',
+            detail = 'The author had no role in MOP on this work day';
+  end if;
+end
 $$;
 
 -- Был ли человек Founder в день работы или сегодня: такие записи PM не исправляет.
@@ -546,7 +581,11 @@ end
 $$;
 
 -- Не больше 24 часов за день у человека (отменённые не считаются). Строка человека блокируется,
--- чтобы две записи в один день не прошли параллельно.
+-- чтобы две записи в один день не прошли параллельно. Блокировка FOR NO KEY UPDATE: две такие
+-- блокировки одной строки ждут друг друга, поэтому вторая запись того же человека считает сумму
+-- только после того, как первая закончилась, — этого достаточно. С FOR KEY SHARE, которую берут
+-- проверки внешних ключей (карточка или запись времени, где этот человек — ответственный или
+-- автор), она не конфликтует: параллельные действия с карточкой не ждут её и не заходят в тупик.
 create function private.check_time_day_cap(p_person_id uuid, p_day date, p_minutes integer, p_except_entry uuid)
 returns void
 language plpgsql
@@ -555,7 +594,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform 1 from public.person p where p.id = p_person_id for update;
+  perform 1 from public.person p where p.id = p_person_id for no key update;
   if coalesce((
        select sum(e.minutes) from public.time_entry e
        where e.person_id = p_person_id and e.work_date = p_day and not e.is_voided
@@ -616,6 +655,7 @@ begin
   v_minutes := private.parse_minutes(p_time);
   v_comment := private.check_time_comment(p_comment);
   v_day := private.parse_work_day(p_work_day, private.person_today(v_me));
+  perform private.check_work_day_allowed(v_me, v_day);
 
   select * into v_card from public.card c where c.id = p_card_id;
   if v_card.id is null or not (private.can_log_on(v_card, v_day) or private.card_visible(v_card.id)) then
@@ -684,6 +724,7 @@ begin
 
   -- Перенос на другой день: у автора в тот день должно быть право на эту карточку.
   if v_day <> v_entry.work_date then
+    perform private.check_work_day_allowed(v_entry.person_id, v_day);
     select * into v_card from public.card c where c.id = v_entry.card_id;
     if not private.person_can_log_on(v_card, v_entry.person_id, v_day) then
       raise exception 'time_card_not_allowed'
@@ -808,7 +849,8 @@ security definer
 set search_path = ''
 as $$
   with words as (
-    select w from regexp_split_to_table(btrim(coalesce(p_search, '')), '\s+') w where w <> ''
+    -- Строка поиска усекается до 200 знаков: длиннее подсказку никто не вписывает.
+    select w from regexp_split_to_table(btrim(left(coalesce(p_search, ''), 200)), '\s+') w where w <> ''
   ),
   candidates as (
     select c.*, pc.name as parent_name, p.name as project_name, ct.name as type_name, ct.work_class
@@ -955,8 +997,8 @@ $$;
 
 -- Табель человека за неделю (понедельник — воскресенье) по ЕГО часовому поясу: дни работы записаны
 -- в его датах, и «эта неделя» — неделя, в которой его сегодня. Кого смотреть: никого — себя;
--- p_person_id — человек MOP (веб); p_discord_user_id — человек по Discord (бот: PM выбирает из списка
--- участников сервера). Смотрят: сам человек; Team Lead, PM, Founder — любого (через бота — PM);
+-- p_person_id — человек MOP (веб); p_discord_user_id — человек по Discord, только через бота (PM
+-- выбирает из списка участников сервера). Смотрят: сам человек; Team Lead, PM, Founder — любого (через бота — PM);
 -- Cell Lead — людей своей ячейки (сегодня или в эту неделю). Неизвестный Discord, Discord без
 -- человека и человек, которого смотреть нельзя, дают один и тот же ответ person_not_found.
 -- Discord и почты в ответе нет. Отменённые записи есть в списке, но не в суммах.
@@ -986,8 +1028,13 @@ begin
   end if;
 
   if nullif(btrim(coalesce(p_discord_user_id, '')), '') is not null then
-    select pc.person_id into v_target from public.person_contact pc
-    where pc.discord_user_id = btrim(p_discord_user_id);
+    -- Discord принимается только в запросе через бота (PM выбирает человека из списка участников
+    -- сервера). В вебе человека выбирают по номеру MOP из списка людей: запрос с Discord получает
+    -- тот же ответ, что и неизвестный Discord, — иначе по нему можно узнать, чья это учётная запись.
+    if private.request_via() = 'bot' then
+      select pc.person_id into v_target from public.person_contact pc
+      where pc.discord_user_id = btrim(p_discord_user_id);
+    end if;
   else
     v_target := coalesce(p_person_id, v_me);
   end if;
@@ -1097,6 +1144,7 @@ revoke all on function private.person_had_role_on(uuid, text, uuid, date) from p
 revoke all on function private.person_can_log_on(public.card, uuid, date) from public;
 revoke all on function private.can_log_on(public.card, date) from public;
 revoke all on function private.time_entry_visible(uuid) from public;
+revoke all on function private.check_work_day_allowed(uuid, date) from public;
 revoke all on function private.person_is_founder_for(uuid, date) from public;
 revoke all on function private.can_edit_entry(public.time_entry) from public;
 revoke all on function private.time_entry_hour_type(uuid) from public;

@@ -25,6 +25,10 @@ where id = '30000000-0000-4000-8000-000000000008';
 update public.card set name = 'Daily (renamed)' where id = '60000000-0000-4000-8000-000000000001';
 update public.card set is_standing = false where id = '60000000-0000-4000-8000-000000000003';
 
+-- Founder переименовал тип карточки, по которому сид ищет постоянную карточку: загрузка не должна
+-- упасть. (Предупреждение о пропущенной карточке здесь не появится: карточка уже заведена.)
+update public.card_type set name = 'Retro (renamed)' where name = 'Ретро';
+
 -- Повторная загрузка должна пройти без ошибок.
 \i supabase/seed.sql
 

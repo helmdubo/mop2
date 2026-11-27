@@ -13,7 +13,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(45);
+select plan(49);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -187,6 +187,14 @@ select is((select count(*)::int from jsonb_array_elements(public.time_week(null,
            where (x ->> 'can_edit')::boolean), 0, 'PM не своего проекта видит записи, но исправить их не может');
 select t.web(2);
 select is((public.time_week(t.pid(6)) ->> 'total_minutes')::int, 145, 'PM в вебе — по человеку MOP');
+select is(t.try(format('select public.time_week(null, %L)', t.dc(6))), 'person_not_found',
+  'в вебе по Discord не ищут даже у PM: ответ как у неизвестного Discord');
+select t.web(3);
+select is(t.try(format('select public.time_week(null, %L)', t.dc(6))), 'person_not_found',
+  'Team Lead в вебе по Discord чужого человека не узнаёт');
+select t.web(1);
+select is(t.try(format('select public.time_week(null, %L)', t.dc(6))), 'person_not_found',
+  'и Founder в вебе — тоже: человек выбирается по номеру MOP');
 select t.bot(4);
 select is((public.time_week(null, t.dc(6)) ->> 'total_minutes')::int, 145, 'Cell Lead смотрит человека своей ячейки');
 select t.bot(5);
@@ -225,6 +233,8 @@ select is((select card_id from public.time_cards(null, 25) where project_id = t.
   'первой идёт карточка с самой свежей активностью');
 select is((select count(*)::int from public.time_cards(null, 2)), 2, 'предел числа подсказок соблюдается');
 select ok((select count(*) from public.time_cards(null, 1000)) <= 25, 'и не больше 25, даже если просят больше');
+select is((select count(*)::int from public.time_cards(repeat('k07 ', 100000), 25)), 1,
+  'очень длинная строка поиска усекается и не мешает ответу');
 select t.bot(7);
 select is(t.cards(), 'k05', 'художнику другой ячейки — только постоянная карточка');
 select t.bot(4);

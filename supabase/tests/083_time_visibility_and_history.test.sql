@@ -9,7 +9,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(46);
+select plan(48);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -296,6 +296,21 @@ select is(
   (select count(*)::int from information_schema.role_table_grants
    where table_schema = 'public' and table_name in ('time_entry', 'time_entry_revision') and grantee = 'anon'),
   0, 'без входа записей не видно совсем');
+select is(
+  (select count(*)::int from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('time_log', 'time_edit', 'time_void', 'days_late', 'is_late', 'is_edited', 'hour_type',
+                       'can_edit', 'time_cards', 'time_cards_for_thread', 'time_days', 'time_entries_recent',
+                       'time_entry_history', 'time_week', 'card_set_standing')),
+  15, 'все пятнадцать новых функций API на месте');
+select is(
+  (select coalesce(string_agg(p.proname, ',' order by p.proname), '') from pg_proc p
+   where p.pronamespace = 'public'::regnamespace
+     and p.proname in ('time_log', 'time_edit', 'time_void', 'days_late', 'is_late', 'is_edited', 'hour_type',
+                       'can_edit', 'time_cards', 'time_cards_for_thread', 'time_days', 'time_entries_recent',
+                       'time_entry_history', 'time_week', 'card_set_standing')
+     and has_function_privilege('anon', p.oid, 'EXECUTE')),
+  '', 'без входа ни одну из них не вызвать');
 
 select * from finish();
 rollback;

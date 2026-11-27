@@ -114,24 +114,50 @@ on conflict do nothing;
 
 -- Постоянные карточки для времени вне задачи (шаг 2, часть C): на них записывает время любой
 -- сотрудник. Тип ищется по стартовому названию: если Founder переименовал тип, а карточки ещё нет,
--- строка пропускается. Уже заведённую карточку файл не меняет, даже если с неё сняли отметку.
+-- строка пропускается с предупреждением в журнале задачи, загрузка не останавливается. Уже
+-- заведённую карточку файл не меняет, даже если с неё сняли отметку.
+create temporary table seed_standing_card (id uuid primary key, lane_id uuid, type_name text, name text)
+  on commit drop;
+insert into seed_standing_card (id, lane_id, type_name, name) values
+  ('60000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000008', 'Дейли',            'Daily'),
+  ('60000000-0000-4000-8000-000000000002', '50000000-0000-4000-8000-000000000008', 'Ревью',            'Review'),
+  ('60000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000008', 'Ретро',            'Retro'),
+  ('60000000-0000-4000-8000-000000000004', '50000000-0000-4000-8000-000000000009', 'Дейли',            'Daily'),
+  ('60000000-0000-4000-8000-000000000005', '50000000-0000-4000-8000-000000000009', 'Ревью',            'Review'),
+  ('60000000-0000-4000-8000-000000000006', '50000000-0000-4000-8000-000000000009', 'Ретро',            'Retro'),
+  ('60000000-0000-4000-8000-000000000007', '50000000-0000-4000-8000-000000000006', 'Студийный митинг', 'Meeting'),
+  ('60000000-0000-4000-8000-000000000008', '50000000-0000-4000-8000-000000000007', 'Обучение',         'Training'),
+  ('60000000-0000-4000-8000-000000000009', '50000000-0000-4000-8000-000000000006', 'Idle',             'Idle');
+
 insert into public.card (id, project_id, lane_id, card_type_id, name, status_id, is_standing)
 select v.id, l.project_id, l.id, ct.id, v.name,
   (select s.id from public.status s where s.category = 'queue' and not s.is_archived order by s.position, s.id limit 1),
   true
-from (values
-  ('60000000-0000-4000-8000-000000000001'::uuid, '50000000-0000-4000-8000-000000000008'::uuid, 'Дейли',            'Daily'),
-  ('60000000-0000-4000-8000-000000000002',       '50000000-0000-4000-8000-000000000008',       'Ревью',            'Review'),
-  ('60000000-0000-4000-8000-000000000003',       '50000000-0000-4000-8000-000000000008',       'Ретро',            'Retro'),
-  ('60000000-0000-4000-8000-000000000004',       '50000000-0000-4000-8000-000000000009',       'Дейли',            'Daily'),
-  ('60000000-0000-4000-8000-000000000005',       '50000000-0000-4000-8000-000000000009',       'Ревью',            'Review'),
-  ('60000000-0000-4000-8000-000000000006',       '50000000-0000-4000-8000-000000000009',       'Ретро',            'Retro'),
-  ('60000000-0000-4000-8000-000000000007',       '50000000-0000-4000-8000-000000000006',       'Студийный митинг', 'Meeting'),
-  ('60000000-0000-4000-8000-000000000008',       '50000000-0000-4000-8000-000000000007',       'Обучение',         'Training'),
-  ('60000000-0000-4000-8000-000000000009',       '50000000-0000-4000-8000-000000000006',       'Idle',             'Idle')
-) as v (id, lane_id, type_name, name)
+from seed_standing_card v
 join public.lane l on l.id = v.lane_id
 join public.card_type ct on ct.name = v.type_name and ct.kind = 'task' and ct.work_class <> 'delivery'
 on conflict (id) do nothing;
+
+-- Какие карточки не завелись и почему: заметно в журнале, но без остановки загрузки.
+do $$
+declare
+  v record;
+begin
+  for v in
+    select c.id, c.name, c.type_name,
+      exists (select 1 from public.lane l where l.id = c.lane_id) as has_lane
+    from seed_standing_card c
+    where not exists (select 1 from public.card x where x.id = c.id)
+    order by c.id
+  loop
+    if v.has_lane then
+      raise warning 'seed.sql: standing card % (%) skipped: no task card type named "%" outside delivery',
+        v.name, v.id, v.type_name;
+    else
+      raise warning 'seed.sql: standing card % (%) skipped: its lane was not created', v.name, v.id;
+    end if;
+  end loop;
+end
+$$;
 
 commit;

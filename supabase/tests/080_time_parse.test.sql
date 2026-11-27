@@ -6,7 +6,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(52);
+select plan(56);
 
 create schema t;
 
@@ -70,6 +70,8 @@ select is(t.minutes('h'), 'time_format_invalid', 'буква без числа �
 select is(t.minutes('-1h'), 'time_format_invalid', 'со знаком — нет');
 select is(t.minutes('٣h'), 'time_format_invalid', 'цифры не латинские — нет');
 select is(t.minutes('99999m'), 'time_format_invalid', 'больше четырёх цифр — формат, а не переполнение');
+select is(t.minutes(repeat(' ', 100) || '1h'), 'time_format_invalid', 'очень длинный текст времени не разбирается');
+select is(t.minutes(repeat('1', 100000) || 'h'), 'time_format_invalid', 'сто тысяч цифр — тот же ответ');
 
 -- ---------------------------------------------------------------------------------------------
 -- День работы
@@ -90,6 +92,8 @@ select is(t.day('31.04.2026', '2026-11-26'), 'work_day_invalid', '31 апрел�
 select is(t.day('29.02', '2027-01-10'), 'work_day_invalid', '29.02 без года, если ни этот, ни прошлый год не подходят');
 select is(t.day('yesterday', '2026-11-26'), 'work_day_invalid', 'словами — нет');
 select is(t.day('2026/11/24', '2026-11-26'), 'work_day_invalid', 'другой разделитель — нет');
+select is(t.day(repeat(' ', 70) || '2026-11-24', '2026-11-26'), 'work_day_invalid', 'очень длинный текст дня не разбирается');
+select is(t.day(repeat('1', 100000), '2026-11-26'), 'work_day_invalid', 'сто тысяч цифр — тот же ответ');
 
 -- ---------------------------------------------------------------------------------------------
 -- Границы суток по часовому поясу
