@@ -52,12 +52,12 @@ function card(id, extra = {}) {
 }
 const stage = (id, parent, type, name, extra = {}) => card(id, { parent_id: parent, card_type_id: type, name, ...extra });
 
-// Склад: собственный статус New, база вывела In Progress; три стадии (ref/blockout готова,
-// lod00 в работе у bob из ячейки «Юг», set dressing в очереди). Кран — объект без стадий.
-// Bunker — одиночная стадия без объекта. Башня — объект в архиве со стадией.
+// Склад: собственный статус New, база вывела In Progress (самая отстающая стадия — в работе);
+// три стадии: ref/blockout готова, lod00 в работе у bob из ячейки «Юг», set dressing на ревью.
+// Кран — объект без стадий. Bunker — одиночная стадия без объекта. Башня — объект в архиве.
 const CARDS = [
   card('Warehouse', { pipeline_id: 'mid', effective_status_id: 'In Progress' }),
-  stage('w-dress', 'Warehouse', 'dress', 'set dressing'),
+  stage('w-dress', 'Warehouse', 'dress', 'set dressing', { status_id: 'In Review' }),
   stage('w-ref', 'Warehouse', 'ref', 'ref/blockout', { status_id: 'Done', assignee_id: 'ann' }),
   stage('w-lod', 'Warehouse', 'lod', 'lod00', { status_id: 'In Progress', assignee_id: 'bob', cell_id: 'south' }),
   card('Crane'),
@@ -89,7 +89,7 @@ describe('board: every card is a tile', () => {
     ];
     const [plant] = rows(list);
     // Bunker и Crane — одиночные, по своему названию; Annex — объект и затем его стадии по пайплайну.
-    assert.deepEqual(ids(plant.cells.get('New')), ['Annex', 'a-ref', 'a-dress', 'Bunker', 'Crane', 'w-dress']);
+    assert.deepEqual(ids(plant.cells.get('New')), ['Annex', 'a-ref', 'a-dress', 'Bunker', 'Crane']);
   });
 
   test('a filter that kept one stage keeps the object tile too; other stages stay out', () => {
@@ -115,8 +115,9 @@ describe('board: every card is a tile', () => {
   test('column and lane counts include the object tiles', () => {
     const all = rows();
     assert.equal(all[0].count, 6);
-    assert.equal(columnCount(all, 'New'), 3);
+    assert.equal(columnCount(all, 'New'), 2);
     assert.equal(columnCount(all, 'In Progress'), 2);
+    assert.equal(columnCount(all, 'In Review'), 1);
     assert.equal(columnCount(all, 'Done'), 1);
   });
 });
