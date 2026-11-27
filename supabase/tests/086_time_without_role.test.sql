@@ -76,7 +76,7 @@ declare
   v text;
 begin
   select coalesce(string_agg(e.comment, ',' order by e.comment), '') into v
-  from public.time_entry e where e.id::text like 'd0860000-%';
+  from public.time_entry e where e.card_id::text like 'f0860000-%';
   return v;
 exception
   when insufficient_privilege then return '';
