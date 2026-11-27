@@ -9,7 +9,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(48);
+select plan(51);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -169,6 +169,14 @@ insert into public.time_entry (id, person_id, card_id, work_date, minutes, comme
   (t.e(10), t.pid(6), t.k(3), '2026-02-28', 30, 'e10', '2026-02-28 20:59:59+00'),
   (t.e(11), t.pid(6), t.k(3), '2026-02-28', 30, 'e11', '2026-02-28 21:00:00+00');
 
+-- Постоянная карточка с ячейкой 2 (k05) и записи на неё художников 6 (ячейка 1) и 8 (ячейка 2).
+-- Номера записей другие, чтобы не попасть в t.seen() и в счёт истории выше.
+insert into public.card (id, project_id, lane_id, card_type_id, name, cell_id, status_id, is_standing)
+values (t.k(5), t.proj(), t.lane(), t.type_id('Ретро'), 'k05', t.cell(2), t.status_id('New'), true);
+insert into public.time_entry (id, person_id, card_id, work_date, minutes, comment) values
+  ('d0839999-0000-4000-8000-000000000001', t.pid(6), t.k(5), t.today(6) - 1, 15, 's1'),
+  ('d0839999-0000-4000-8000-000000000002', t.pid(8), t.k(5), t.today(8) - 1, 15, 's2');
+
 -- ---------------------------------------------------------------------------------------------
 -- Кто что видит
 -- ---------------------------------------------------------------------------------------------
@@ -204,6 +212,16 @@ select t.web(10);
 select is(t.seen(), '', 'бывший сотрудник не видит даже свои записи');
 select t.login(t.uid(99));
 select is(t.seen(), '', 'сам бот без человека записей не видит');
+
+-- Известная граница: лид ячейки постоянной карточки видит записи всех, кто на неё писал.
+select t.bot(5);
+select is((select string_agg(comment, ',' order by comment) from public.time_entry where id::text like 'd0839999-%'),
+  's1,s2', 'лид ячейки постоянной карточки видит записи всех на ней, и человека чужой ячейки');
+select t.bot(4);
+select is((select count(*)::int from public.time_entry where id = 'd0839999-0000-4000-8000-000000000002'), 0,
+  'лид другой ячейки запись чужого человека на этой карточке не видит');
+select is((select count(*)::int from public.time_entry where id = 'd0839999-0000-4000-8000-000000000001'), 1,
+  'а запись человека своей ячейки — видит, как любую его запись');
 
 -- История видна вместе с записью.
 select t.bot(6);

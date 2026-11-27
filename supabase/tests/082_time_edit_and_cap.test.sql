@@ -12,7 +12,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(45);
+select plan(47);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -251,6 +251,11 @@ select is(t.edit('founder-target-by-founder', '2h'), 'time_reason_required', 'Fo
 select is(t.edit('founder-target-by-founder', '2h', null, null, 'founder fix'), 'ok', 'Founder в вебе исправляет любую запись');
 select is(t.edit('other-project', '2h', null, null, 'founder fix'), 'ok', 'в любом проекте');
 select is(t.edit('founder-own', '1h 30m'), 'ok', 'свою — без причины');
+select is(t.edit('other-project', null, '2019-06-01', null, 'founder move'), 'work_day_no_role',
+  'Founder не переносит чужую запись на день, когда у автора не было роли');
+select t.web(2);
+select is(t.edit('founder-target-by-founder', null, '2019-06-01', null, 'pm move'), 'work_day_no_role',
+  'PM проекта — тоже');
 select t.bot(1);
 select is(t.edit('other-project', '3h', null, null, 'bot'), 'time_entry_not_found', 'Founder через бота не действует');
 reset role;

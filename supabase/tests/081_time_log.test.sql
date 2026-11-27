@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(57);
+select plan(60);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -83,10 +83,11 @@ grant execute on all functions in schema t to authenticated, anon;
 -- Люди: 1 Founder, 2 PM, 3 Team Lead, 4 лид ячейки 1, 5 лид ячейки 2, 6 и 7 художники ячейки 1,
 -- 8 художник ячейки 2, 9 бывший сотрудник, 10 художник с поясом Pacific/Kiritimati (UTC+14),
 -- 11 художник с поясом Pacific/Pago_Pago (UTC−11), 12 перешёл из ячейки 1 в ячейку 2 позавчера,
--- 13 был лидом ячейки 3 до пяти дней назад, теперь художник ячейки 2.
+-- 13 был лидом ячейки 3 до пяти дней назад, теперь художник ячейки 2; 14 — художник ячейки 1 до
+-- десяти дней назад и художник ячейки 2 с пяти дней назад (между ролями разрыв).
 
 insert into auth.users (id, email)
-select t.uid(n), format('p%s@time1.example', n) from unnest(array[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 99]) n;
+select t.uid(n), format('p%s@time1.example', n) from unnest(array[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 99]) n;
 
 insert into public.cell (id, name) values
   (t.cell(1), 'Время1 Альфа'), (t.cell(2), 'Время1 Бета'), (t.cell(3), 'Время1 Гамма');
@@ -96,10 +97,10 @@ select t.pid(n), 'Время1 человек ' || n,
   case n when 10 then 'KI' when 11 then 'AS' else 'RU' end,
   case n when 10 then 'Pacific/Kiritimati' when 11 then 'Pacific/Pago_Pago' else 'Europe/Moscow' end,
   case n when 9 then 'former' else 'employee' end
-from generate_series(1, 13) n;
+from generate_series(1, 14) n;
 
 insert into public.person_contact (person_id, email, discord_user_id, user_id)
-select t.pid(n), format('p%s@time1.example', n), t.dc(n), t.uid(n) from generate_series(1, 13) n;
+select t.pid(n), format('p%s@time1.example', n), t.dc(n), t.uid(n) from generate_series(1, 14) n;
 
 insert into public.bot_account (user_id, name) values (t.uid(99), 'Время1 бот');
 
@@ -119,7 +120,9 @@ insert into public.role_assignment (person_id, role_key, cell_id, valid_from, va
   (t.pid(12), 'artist', t.cell(1), '2020-01-01', t.today(12) - 3),
   (t.pid(12), 'artist', t.cell(2), t.today(12) - 2, null),
   (t.pid(13), 'cell_lead', t.cell(3), '2020-01-01', t.today(13) - 5),
-  (t.pid(13), 'artist', t.cell(2), t.today(13) - 4, null);
+  (t.pid(13), 'artist', t.cell(2), t.today(13) - 4, null),
+  (t.pid(14), 'artist', t.cell(1), '2020-01-01', t.today(14) - 10),
+  (t.pid(14), 'artist', t.cell(2), t.today(14) - 5, null);
 
 insert into public.project (id, name, kind) values (t.proj(), 'Время1 Проект', 'client');
 insert into public.lane (id, project_id, name) values (t.lane(), t.proj(), 'Время1 Тема');
@@ -248,6 +251,12 @@ select is(t.log(8, '1h', 'a6-before-start', '2019-12-31'), 'work_day_no_role', '
 select t.bot(7);
 select is(t.log(4, '1h', 'a7-executor-before-start', '2019-06-01'), 'work_day_no_role',
   'исполнителю — тоже нет');
+
+-- Разрыв между ролями: последний день первой и первый день второй записываются, день между — нет.
+select t.bot(14);
+select is(t.log(8, '1h', 'g14-gap', (t.today(14) - 8)::text), 'work_day_no_role', 'день между двумя ролями — нет');
+select is(t.log(8, '1h', 'g14-last-day', (t.today(14) - 10)::text), 'ok', 'последний день первой роли — да');
+select is(t.log(8, '1h', 'g14-first-day', (t.today(14) - 5)::text), 'ok', 'первый день второй роли — да');
 
 -- Давности нет (решение Founder 2026-11-27): давний день записывается и помечается «внесено позже».
 select t.bot(6);
