@@ -11,9 +11,11 @@ import sys
 
 src, dst, day = sys.argv[1], sys.argv[2], sys.argv[3]
 raw = open(src, encoding="utf-8").read()
+if raw.lstrip().startswith("["):
+    # The client may save the result as a list of text parts (a notice, then the result itself).
+    parts = [part.get("text", "") for part in json.loads(raw)]
+    raw = next(text for text in parts if text.lstrip().startswith("{"))
 obj = json.loads(raw[raw.index("{"):])
-if isinstance(obj, list):
-    obj = json.loads(obj[0]["text"])
 data = obj.get("data", obj)
 md = base64.b64decode(data["bytes_b64"]).decode("utf-8")
 rev = obj.get("rev") or data.get("rev")
