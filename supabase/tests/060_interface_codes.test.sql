@@ -58,14 +58,16 @@ select is(
   'названия встроенных ролей — по-английски, ключи прежние');
 select is(
   (select array_agg(key order by position) from public.role where bot_allowed),
-  array['artist', 'cell_lead'],
-  'через бота по-прежнему работают только художник и лид ячейки (у PM bot_allowed не включён)');
+  array['artist', 'cell_lead', 'pm'],
+  'через бота работают художник, лид ячейки и (с шага 2, только действия с via_bot) PM');
 select is(
-  (select array_agg(key || ':' || name order by position) from public.permission),
+  (select array_agg(key || ':' || name order by position) from public.permission
+   where key in ('edit_dictionaries', 'manage_projects')),
   array['edit_dictionaries:Edit dictionaries', 'manage_projects:Manage projects'],
   'названия прав — по-английски, ключи прежние');
 select is(
-  (select array_agg(key || ':' || description order by position) from public.permission),
+  (select array_agg(key || ':' || description order by position) from public.permission
+   where key in ('edit_dictionaries', 'manage_projects')),
   array['edit_dictionaries:Statuses, card types, pipelines and their stages',
         'manage_projects:Projects and their lanes'],
   'описания прав — по-английски');
