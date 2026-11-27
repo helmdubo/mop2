@@ -161,6 +161,19 @@ export function CardPanel({
         <ErrorText error={details.error} />
 
         <CardActions
+          // Поля форм берутся из карточки один раз: после принятого действия формы собираются
+          // заново из свежей карточки, а отказ базы остаётся на экране (карточка не изменилась).
+          key={[
+            card.name,
+            card.lane_id,
+            card.cell_id,
+            card.assignee_id,
+            card.reviewer_id,
+            card.status_id,
+            card.is_on_hold,
+            card.is_archived,
+            members.length,
+          ].join('|')}
           card={card}
           data={data}
           rights={rights}

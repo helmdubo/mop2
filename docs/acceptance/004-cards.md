@@ -23,9 +23,9 @@
 | --- | --- | --- | --- | --- |
 | 1 | Founder | Dictionaries → Projects, у «Проект Маяк» в поле **Project PM** выбрать «Тест PM», нажать Save | Под названием проекта стоит «Тест PM». В списке только люди с ролью PM | |
 | 2 | PM | Открыть Dictionaries → Projects | PM проекта виден текстом, выбрать другого PM нельзя: списка нет | |
-| 3 | PM | Меню **Work → Board**, в поле Project выбрать «Проект Маяк» | Доска пустая; строки — темы проекта (Небоскрёбы, Торговый центр, Техника); столбцы New, In Progress, In Review, Done, над ними Queue, Work, Review, Done | |
+| 3 | PM | Меню **Work → Board**, в поле Project выбрать «Проект Маяк» | Доска пустая; строки — темы проекта (Небоскрёбы, Торговый центр, Техника); столбцы New, Ready, In Progress, In Review, Done, над ними подписи категорий Queue (над New и Ready), Work, Review, Done | |
 | 4 | PM | **New object**: название «Склад», тема «Небоскрёбы», пайплайн Midpoly asset; снять галочку с одной стадии (например, misc); ячейку оставить «No cell»; Add | На доске в строке «Небоскрёбы», столбце New, — по плитке на каждую отмеченную стадию: «Склад» и название стадии. Снятой стадии нет. Отдельной плитки «Склад» нет: объект виден через стадии | |
-| 5 | PM | Переключить на **Tree** | В блоке «Небоскрёбы» строка «Склад», столбцы — стадии пайплайна; в ячейках отмеченных стадий «New · Not assigned», у снятой — прочерк | |
+| 5 | PM | Переключить на **Tree** | В блоке «Небоскрёбы» строка «Склад», столбцы — стадии пайплайна; в ячейках отмеченных стадий две строки: статус «New» и «Not assigned»; у снятой стадии — прочерк | |
 | 6 | PM | Открыть панель объекта «Склад» (щелчок по названию в дереве) | Путь «Проект Маяк / Небоскрёбы», статус New, список стадий, тред — «Not created yet» или ссылка «Open in Discord», если бот уже работает | |
 | 7 | PM | Открыть стадию lod00 «Склада», в строке **Move to another cell** выбрать «Север», Save; затем **Responsible person** — «Тест Художник», Save | Ячейка «Север», ответственный «Тест Художник». В строке Reviewer — «Тест Cell Lead · default: the lead of the card’s cell» | |
 | 8 | PM | На той же стадии **Add executor or watcher**: Executor — «Ада Лучникова», Add; Watcher — «Тест Team Lead», Add | В фактах Executors — Ада Лучникова, Watchers — Тест Team Lead. В списке участников у каждого кнопка Remove | |
@@ -34,7 +34,7 @@
 | 11 | Cell Lead | Открыть стадию lod00 | Есть строки: Status within its column group, Rename, Responsible person, Reviewer, участники, Put on hold, Archive. Строки **Move to another cell** нет | |
 | 12 | Cell Lead | В **Status within its column group** выбрать «Ready» (статус из подготовки), Save | Плитка переехала в столбец Ready, в истории «New → Ready» с именем лида | |
 | 13 | Cell Lead | **Reviewer**: выбрать «Бруно Карст», Save; затем вернуть «Default: the cell lead» | Сначала «Бруно Карст · chosen instead of the cell lead», потом снова «Тест Cell Lead · default…» | |
-| 14 | Cell Lead | **Archive** на стадии lod00, затем на доске поставить **Show archived** | Без галочки плитки нет; с галочкой она видна приглушённой с меткой Archived. На панели только кнопка **Restore**; нажать — плитка вернулась | |
+| 14 | Cell Lead | **Archive** на стадии lod00, затем на доске поставить **Show archived** | Без галочки плитки «Склад · lod00» нет; вместо неё лид видит плитку самого объекта «Склад» (других стадий этого объекта он не видит, поэтому объект показан своей плиткой). С галочкой стадия видна приглушённой с меткой Archived. На её панели только кнопка **Restore**; нажать — плитка стадии вернулась | |
 | 15 | Team Lead | Войти, Work → Board, открыть любую стадию «Склада» | Видны все карточки проекта. На панели есть Rename и Move to another cell; **нет** Responsible person, Reviewer, участников, Put on hold и Archive | |
 | 16 | Founder | Work → Board, открыть стадию «Склада» | Есть Rename, Move to another cell, Responsible person, Reviewer, участники; **нет** Put on hold и Archive (стартовые галочки; Founder может включить их себе на экране Permissions) | |
 | 17 | Художник | Войти под `artist@` | В меню только «My access» и **Work** (Board, Tree). Пунктов Team, Dictionaries, Admin нет. Кнопки New object нет | |
