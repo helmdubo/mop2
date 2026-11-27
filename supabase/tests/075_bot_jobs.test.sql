@@ -264,13 +264,13 @@ select is((select array[state, error, coalesce(lease_token::text, 'нет')] fro
   array['pending', 'Discord недоступен', 'нет'], 'задание вернулось в очередь с текстом ошибки');
 
 -- Бот упал, не ответив: срок истёк — задание выдаётся снова с новым ключом, старый ключ не годится.
-create temporary table old_token on commit drop as select t.token(7) as token;
+select set_config('t.old_token', t.token(7)::text, true);
 update public.bot_job set taken_until = now() - interval '1 minute' where id = t.job(7);
 select t.botself();
 select is(t.done(7, t.thread(7)), 'bot_job_lease_invalid', 'после истечения срока отчёт не принимается');
 select is(t.n(format($$select * from public.bot_job_take(10) where job_id in (%s, %s)$$, t.job(6), t.job(7))), 2,
   'возвращённое и просроченное задания выдаются снова');
-select is(t.done(7, t.thread(7), (select token from old_token)), 'bot_job_lease_invalid',
+select is(t.done(7, t.thread(7), current_setting('t.old_token')::uuid), 'bot_job_lease_invalid',
   'отчёт со старым ключом после повторной выдачи не проходит');
 reset role;
 select is((select attempts from public.bot_job where id = t.job(7)), 2, 'каждая выдача — попытка');

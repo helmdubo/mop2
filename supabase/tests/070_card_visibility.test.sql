@@ -298,7 +298,18 @@ select is(t.leak(t.k(3)), format('%s/true/-/%s', t.pid(4), t.status_id('New')),
 reset role;
 select t.logout();
 set local role anon;
-select is(t.leak(t.k(3)), '42501', 'без входа вычисляемые поля не вызвать');
+-- Каждый вызов — отдельным запросом (execute), как в API: PL/pgSQL в одной транзакции переиспользует
+-- уже проверенное выражение и проверку прав повторно не делает.
+select is(
+  array[
+    t.try(format($$select public.current_reviewer_id(jsonb_populate_record(null::public.card, %L::jsonb))$$,
+      jsonb_build_object('id', t.k(3)))),
+    t.try(format($$select public.is_on_board(jsonb_populate_record(null::public.card, %L::jsonb))$$,
+      jsonb_build_object('id', t.k(3)))),
+    t.try(format($$select public.effective_status_id(jsonb_populate_record(null::public.card, %L::jsonb))$$,
+      jsonb_build_object('id', t.k(3))))
+  ],
+  array['42501', '42501', '42501'], 'без входа вычисляемые поля не вызвать');
 select is(
   array[
     t.try(format($$select public.card_create(%L, 'anon', %L)$$, t.lane(1), t.k(1))),
