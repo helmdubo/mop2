@@ -16,7 +16,7 @@
 --   pm@mop.example         — PM
 --   teamlead@mop.example   — Team Lead
 --   celllead@mop.example   — Cell Lead ячейки «Север»
---   artist@mop.example     — художник ячейки «Север» (веб ему закрыт)
+--   artist@mop.example     — художник ячейки «Север» (в вебе — только его карточки)
 -- Учётные записи входа заводит tools/seed/test-users.mjs, привязку делает tools/seed/link-test-users.sql.
 
 begin;
