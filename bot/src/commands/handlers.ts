@@ -30,17 +30,17 @@ import { parseCdnExpiry } from '../probe/cdn.js';
 import { localToday, parseWorkDate } from '../probe/date.js';
 import { COMPLEXITY_VALUES, LIMITS, cleanComment, isComplexityValue } from '../probe/forms.js';
 import {
-  SHOWING_DOWNLOAD_TIMEOUT_MS,
   SHOWING_MAX_BYTES,
   checkShowingAttachment,
-  isDiscordCdnUrl,
+  downloadShowingImage,
   timeLeft,
+  type FetchLike,
 } from '../probe/showing.js';
 import { parseDuration, splitMinutes } from '../probe/time.js';
 import { COMMAND, FIELD, MODAL } from './definitions.js';
 import { placeOf } from './place.js';
 
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+export type { FetchLike };
 
 export type Context = { allowed: Allowed; mop: MopClient; fetch?: FetchLike };
 
@@ -244,22 +244,6 @@ async function modalSubmit(interaction: ModalSubmitInteraction) {
 
 const MB = 1024 * 1024;
 
-// Картинку бот скачивает сам и загружает заново: так вложение принадлежит его собственному
-// сообщению, и позже он сможет перечитать это сообщение за свежей ссылкой.
-async function downloadImage(fetchImpl: FetchLike, url: string): Promise<Buffer | 'too_large'> {
-  if (!isDiscordCdnUrl(url)) throw new Error('attachment is not on the Discord CDN');
-  const response = await fetchImpl(url, {
-    signal: AbortSignal.timeout(SHOWING_DOWNLOAD_TIMEOUT_MS),
-    redirect: 'error',
-  });
-  if (!response.ok) throw new Error('attachment download failed');
-  const declared = Number(response.headers.get('content-length') ?? '0');
-  if (declared > SHOWING_MAX_BYTES) return 'too_large';
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length === 0) throw new Error('attachment is empty');
-  return bytes.length > SHOWING_MAX_BYTES ? 'too_large' : bytes;
-}
-
 async function showing(interaction: ChatInputCommandInteraction, ctx: Context) {
   await interaction.deferReply({ flags: EPHEMERAL });
   const image = interaction.options.getAttachment('image', true);
@@ -271,7 +255,8 @@ async function showing(interaction: ChatInputCommandInteraction, ctx: Context) {
   const channel = interaction.channel;
   if (!channel || !channel.isSendable()) return sayPrivately(interaction, t('showing.cannotPost'));
 
-  const bytes = await downloadImage(ctx.fetch ?? fetch, image.url);
+  // Своя копия картинки: позже бот сможет перечитать своё сообщение за свежей ссылкой.
+  const bytes = await downloadShowingImage(ctx.fetch ?? fetch, image.url);
   if (bytes === 'too_large') return sayPrivately(interaction, t('showing.tooLarge', { mb }));
 
   const note = interaction.options.getString('note')?.trim();

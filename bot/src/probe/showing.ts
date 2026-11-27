@@ -6,8 +6,7 @@
 
 import { splitMinutes } from './time.js';
 
-// Предел размера картинки: 8 МиБ. Бот без бустов сервера загружает файл до 10 МиБ; запас — на
-// случай, если Discord посчитает размер иначе.
+// Предел размера картинки: 8 МиБ, с запасом ниже предела загрузки файлов Discord.
 export const SHOWING_MAX_BYTES = 8 * 1024 * 1024;
 
 // Сколько ждать скачивания картинки с Discord.
@@ -46,6 +45,25 @@ export function isDiscordCdnUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+// Картинку бот скачивает сам и потом загружает заново: так вложение принадлежит его собственному
+// сообщению. Скачивание — только с серверов Discord, без переадресаций, с пределом времени и
+// размера; размер проверяется и по заголовку, и по полученным байтам.
+export async function downloadShowingImage(fetchImpl: FetchLike, url: string): Promise<Buffer | 'too_large'> {
+  if (!isDiscordCdnUrl(url)) throw new Error('attachment is not on the Discord CDN');
+  const response = await fetchImpl(url, {
+    signal: AbortSignal.timeout(SHOWING_DOWNLOAD_TIMEOUT_MS),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('attachment download failed');
+  const declared = Number(response.headers.get('content-length') ?? '0');
+  if (declared > SHOWING_MAX_BYTES) return 'too_large';
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length === 0) throw new Error('attachment is empty');
+  return bytes.length > SHOWING_MAX_BYTES ? 'too_large' : bytes;
 }
 
 export function timeLeft(until: Date, now: Date): { h: number; m: number } {
