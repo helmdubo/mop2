@@ -21,6 +21,10 @@ values ('10000000-0000-4000-8000-000000000009', 'artist', '20000000-0000-4000-80
 update public.role_assignment set valid_to = current_date
 where id = '30000000-0000-4000-8000-000000000008';
 
+-- Постоянные карточки (шаг 2, часть C): Founder переименовал одну и снял отметку с другой.
+update public.card set name = 'Daily (renamed)' where id = '60000000-0000-4000-8000-000000000001';
+update public.card set is_standing = false where id = '60000000-0000-4000-8000-000000000003';
+
 -- Повторная загрузка должна пройти без ошибок.
 \i supabase/seed.sql
 
@@ -43,6 +47,17 @@ begin
     raise exception 'после повторной загрузки ролей из seed.sql должно быть девять, а не %',
       (select count(*) from public.role_assignment
        where id::text like '30000000-0000-4000-8000-0000000000__');
+  end if;
+  -- Постоянные карточки: все девять на месте, правки с сайта не перезаписаны.
+  if (select count(*) from public.card where id::text like '60000000-0000-4000-8000-0000000000__') <> 9 then
+    raise exception 'после повторной загрузки постоянных карточек из seed.sql должно быть девять, а не %',
+      (select count(*) from public.card where id::text like '60000000-0000-4000-8000-0000000000__');
+  end if;
+  if (select name from public.card where id = '60000000-0000-4000-8000-000000000001') <> 'Daily (renamed)' then
+    raise exception 'seed.sql вернул название постоянной карточки, которое поменяли на сайте';
+  end if;
+  if (select is_standing from public.card where id = '60000000-0000-4000-8000-000000000003') then
+    raise exception 'seed.sql вернул отметку постоянной карточки, которую сняли на сайте';
   end if;
 end
 $$;

@@ -146,8 +146,8 @@ reset role;
 select t.login('a4000000-0000-4000-8000-000000000006');
 select is((public.whoami() ->> 'is_founder')::boolean, true, 'Founder узнаёт, что он Founder');
 select is((public.whoami() -> 'permissions'),
-  '["edit_dictionaries", "manage_projects", "create_cards", "distribute_cards", "assign_cards"]'::jsonb,
-  'у Founder включены справочники, проекты и (с шага 2) заводить, распределять и назначать карточки');
+  '["edit_dictionaries", "manage_projects", "create_cards", "distribute_cards", "assign_cards", "log_time_web"]'::jsonb,
+  'у Founder включены справочники, проекты, (с шага 2) заводить, распределять и назначать карточки и вести время в вебе');
 select is(jsonb_array_length(public.whoami() -> 'roles'), 1,
   'в действующих ролях нет закончившейся и ещё не начавшейся');
 select is(
