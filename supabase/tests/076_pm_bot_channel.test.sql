@@ -334,7 +334,7 @@ select is((select count(*)::int from t.write_case where baseline is null), 0, '�
 
 -- Через бота: ни одна запись не прошла.
 select t.bot(2);
-select is(format('%s / %s / %s', private.request_via(), private.current_person_id(), private.has_role('pm')),
+select is(format('%s / %s / %s', private.request_via(), private.current_person_id(), private.has_role('pm')::text),
   format('bot / %s / true', t.pid(2)), 'запрос идёт через бота от PM, и роль PM через бота действует');
 select t.attempt_all('bot');
 reset role;

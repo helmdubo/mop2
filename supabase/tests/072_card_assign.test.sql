@@ -222,9 +222,9 @@ select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(2), t.pi
 select t.web(3);
 select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(2), t.pid(6))), 'action_denied',
   'Team Lead ответственного не назначает (галочка выключена)');
-select t.web(6);
-select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(1), t.pid(6))), 'action_denied',
-  'художник ответственного не назначает');
+select t.web(7);
+select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(1), t.pid(7))), 'action_denied',
+  'художник ответственного не назначает (на объект над своей стадией)');
 select t.bot(4);
 select is(t.try(format($$select public.card_set_assignee(%L, %L)$$, t.k(2), t.pid(6))), 'web_only',
   'Cell Lead через бота ответственного не назначает');
