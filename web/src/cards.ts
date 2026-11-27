@@ -120,6 +120,17 @@ export function boardRows(
   compare: (a: Card, b: Card) => number,
   laneId: string = ANY,
 ): BoardRow[] {
+  return laneCells(lanes, tiles, groups, compare, laneId).filter((row) => !row.lane.is_archived || row.count > 0);
+}
+
+// То же без отбора тем в архиве: тема в архиве может держать одни рамки объектов.
+function laneCells(
+  lanes: readonly Lane[],
+  tiles: readonly Card[],
+  groups: readonly BoardGroup[],
+  compare: (a: Card, b: Card) => number,
+  laneId: string,
+): BoardRow[] {
   const columnIds = groups.flatMap((group) => group.statuses.map((status) => status.id));
   return [...lanes]
     .sort(byPosition)
@@ -130,8 +141,102 @@ export function boardRows(
       for (const card of inLane) cells.get(shownStatusId(card))?.push(card);
       for (const list of cells.values()) list.sort(compare);
       return { lane, cells, count: inLane.length };
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Доска: рамки объектов (решение Founder 2026-11-27, бриф редакции 171)
+// ---------------------------------------------------------------------------------------------
+
+// Счётчик стадий в заголовке рамки. done и total — по всем стадиям объекта не в архиве; shown —
+// сколько стадий в рамке сейчас (после фильтров). Счётчика нет (null), если человек не видит все
+// карточки: тогда часть стадий ему не приходит, и «N of M» соврал бы.
+export type StageCount = { done: number; total: number; shown: number };
+
+export type BoardFrame = { object: Card; cells: Map<string, Card[]>; count: StageCount | null };
+
+// Строка темы: рамки объектов, затем ряд одиночных плиток (объект без стадий, стадия без
+// оболочки, задача, стадия, чей объект не пришёл). tiles — все плитки темы (стадии в рамках и
+// одиночные): по ним подпись «M cards» и числа в шапке столбцов.
+export type BoardLaneRow = {
+  lane: Lane;
+  frames: BoardFrame[];
+  loose: Map<string, Card[]>;
+  looseCount: number;
+  tiles: number;
+};
+
+export type BoardLayoutContext = {
+  statuses: readonly Status[];
+  types: readonly CardType[];
+  pipelineStages: readonly PipelineStage[];
+  seesAllCards: boolean;
+};
+
+// Видит ли человек все карточки (Team Lead, PM, Founder) — как private.sees_all_cards() в вебе.
+export function seesAllCards(me: Pick<WhoAmI, 'roles'>): boolean {
+  return me.roles.some((role) => ['team_lead', 'pm', 'founder'].includes(role.role_key));
+}
+
+export function boardLayout(
+  lanes: readonly Lane[],
+  cards: readonly Card[],
+  groups: readonly BoardGroup[],
+  filters: WorkFilters,
+  context: BoardLayoutContext,
+): BoardLaneRow[] {
+  const cardsById = indexById(cards);
+  const typesById = indexById(context.types);
+  const statusById = indexById(context.statuses);
+  const byStage = compareStages(cardsById, context.pipelineStages);
+  const columnIds = groups.flatMap((group) => group.statuses.map((status) => status.id));
+  const emptyCells = () => new Map<string, Card[]>(columnIds.map((id) => [id, []]));
+  const tiles = boardTiles(cards, filters);
+
+  // Стадия уходит в рамку своего объекта, если строка объекта пришла; иначе — одиночная плитка.
+  const framed = new Map<string, Card[]>();
+  const loose: Card[] = [];
+  for (const tile of tiles) {
+    const parent = tile.parent_id ? cardsById.get(tile.parent_id) : undefined;
+    if (parent) framed.set(parent.id, [...(framed.get(parent.id) ?? []), tile]);
+    else loose.push(tile);
+  }
+
+  const frameOf = (object: Card, stages: Card[]): BoardFrame => {
+    const cells = emptyCells();
+    for (const stage of [...stages].sort(byStage)) cells.get(shownStatusId(stage))?.push(stage);
+    const all = cards.filter((item) => item.parent_id === object.id && !item.is_archived);
+    const done = all.filter((item) => statusById.get(item.status_id)?.category === 'done').length;
+    return {
+      object,
+      cells,
+      count: context.seesAllCards ? { done, total: all.length, shown: stages.length } : null,
+    };
+  };
+
+  const looseRows = laneCells(lanes, loose, groups, tileOrder(cardsById, typesById, context.pipelineStages), filters.laneId);
+  return looseRows
+    .map((row) => {
+      const frames = [...framed.entries()]
+        .map(([objectId, stages]) => ({ object: cardsById.get(objectId) as Card, stages }))
+        .filter((item) => item.object.lane_id === row.lane.id)
+        .sort((a, b) => a.object.name.localeCompare(b.object.name) || a.object.id.localeCompare(b.object.id))
+        .map((item) => frameOf(item.object, item.stages));
+      const framedTiles = frames.reduce((sum, frame) => sum + [...frame.cells.values()].flat().length, 0);
+      return { lane: row.lane, frames, loose: row.cells, looseCount: row.count, tiles: framedTiles + row.count };
     })
-    .filter((row) => !row.lane.is_archived || row.count > 0);
+    .filter((row) => !row.lane.is_archived || row.tiles > 0);
+}
+
+// Сколько плиток в столбце по всем строкам (рамки и одиночные).
+export function columnCount(rows: readonly BoardLaneRow[], statusId: string): number {
+  return rows.reduce(
+    (sum, row) =>
+      sum +
+      (row.loose.get(statusId)?.length ?? 0) +
+      row.frames.reduce((inner, frame) => inner + (frame.cells.get(statusId)?.length ?? 0), 0),
+    0,
+  );
 }
 
 // Порядок стадий объекта: как в пайплайне объекта (тот же, что у столбцов дерева); стадии сверх

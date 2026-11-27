@@ -1,7 +1,7 @@
 // Раздел «Work»: доска и дерево одного проекта, общие фильтры, панель карточки и «New object».
 // Что показать, решает модуль cards.ts; что разрешено — база.
 import { useCallback, useState } from 'react';
-import { ANY, NONE, NO_FILTERS, assigneesOf, canCreateCards, indexById, pickProject, type WorkFilters } from '../cards';
+import { ANY, NONE, NO_FILTERS, assigneesOf, canCreateCards, indexById, pickProject, seesAllCards, type WorkFilters } from '../cards';
 import { listProjectCards } from '../cardsApi';
 import { useLoad } from '../hooks';
 import { t } from '../i18n';
@@ -178,7 +178,7 @@ function ProjectWork({
       </div>
       <ErrorText error={cards.error} />
       {cards.data === undefined ? null : view === 'board' ? (
-        <BoardView data={data} lanes={lanes} cards={list} filters={filters} onOpen={setOpenId} />
+        <BoardView data={data} lanes={lanes} cards={list} filters={filters} seesAll={seesAllCards(me)} onOpen={setOpenId} />
       ) : (
         <TreeView data={data} lanes={lanes} cards={list} filters={filters} onOpen={setOpenId} />
       )}

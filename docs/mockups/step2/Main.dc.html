@@ -97,62 +97,54 @@ a{color:#8fcc9e}a:hover{color:#b7c9b9}
           </div>
 
           <sc-for list="{{ lanes }}" as="lane" hint-placeholder-count="2">
-            <div style="display: flex; flex-direction: column; border-bottom: 1px solid #2c372f">
-              <div style="display: flex; gap: 10px; align-items: baseline; padding: 8px 12px 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase">
+            <div style="display: flex; flex-direction: column; border-bottom: 1px solid #2c372f; padding-bottom: 12px">
+              <div style="display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase">
                 <span style="color: #8fcc9e; font-weight: 600">{{ lane.theme }}</span>
                 <span style="color: #8a9e8e">{{ lane.count }}</span>
               </div>
-              <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 8px 12px 14px; align-items: start">
-                <sc-for list="{{ lane.cols }}" as="col" hint-placeholder-count="4">
-                  <div style="display: flex; flex-direction: column; gap: 8px; min-height: 40px">
-                    <sc-for list="{{ col.cards }}" as="card" hint-placeholder-count="2">
-                      <a href="Card.dc.html" style="display: flex; flex-direction: column; border: 1px solid #2c372f; border-radius: 2px; background: #1d2420; color: #b7c9b9; text-decoration: none">
-                        <sc-if value="{{ card.blocks }}" hint-placeholder-val="{{ true }}">
-                          <div style="height: 86px; background: #232d26; border-bottom: 1px solid #2c372f; overflow: hidden">
-                            <svg aria-hidden="true" viewBox="0 0 200 86" preserveAspectRatio="xMidYMax meet" style="display: block; width: 100%; height: 86px">
-                              <g fill="none" stroke="#8fcc9e" stroke-width="1.2" opacity="0.75">
-                                <path d="M30 76 L30 44 L78 30 L78 76 Z"></path>
-                                <path d="M78 30 L120 40 L120 76 L78 76"></path>
-                                <path d="M30 44 L72 54 L120 40"></path>
-                                <path d="M72 54 L72 76"></path>
-                                <path d="M132 76 L132 58 L168 58 L168 76"></path>
-                                <path d="M10 76 L190 76"></path>
-                              </g>
-                            </svg>
-                          </div>
-                        </sc-if>
-                        <sc-if value="{{ card.towers }}" hint-placeholder-val="{{ false }}">
-                          <div style="height: 86px; background: #232d26; border-bottom: 1px solid #2c372f; overflow: hidden">
-                            <svg aria-hidden="true" viewBox="0 0 200 86" preserveAspectRatio="xMidYMax meet" style="display: block; width: 100%; height: 86px">
-                              <g fill="none" stroke="#8fcc9e" stroke-width="1.2" opacity="0.75">
-                                <path d="M48 76 L48 20 L76 12 L76 76"></path>
-                                <path d="M76 12 L92 18 L92 76"></path>
-                                <path d="M108 76 L108 34 L134 34 L134 76"></path>
-                                <path d="M146 76 L146 48 L164 44 L164 76"></path>
-                                <path d="M54 30 L70 26 M54 42 L70 38 M54 54 L70 50 M54 66 L70 62"></path>
-                                <path d="M10 76 L190 76"></path>
-                              </g>
-                            </svg>
-                          </div>
-                        </sc-if>
-                        <sc-if value="{{ card.empty }}" hint-placeholder-val="{{ false }}">
-                          <div style="height: 86px; background: #171c19; border-bottom: 1px solid #2c372f; display: flex; align-items: center; justify-content: center">
-                            <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">No showing yet</span>
-                          </div>
-                        </sc-if>
-                        <div style="display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 9px">
-                          <div style="display: flex; gap: 8px; align-items: baseline; justify-content: space-between">
-                            <span style="font-weight: 600; min-width: 0; overflow-wrap: anywhere">{{ card.title }}</span>
-                            <span style="font-size: 11px; padding: 1px 6px; background: #252c27; color: #8a9e8e; border-radius: 2px; white-space: nowrap">{{ card.stage }}</span>
-                          </div>
-                          <span style="font-size: 12px; color: #8a9e8e">{{ card.person }}</span>
-                          <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px">
-                            <span style="color: #8a9e8e">{{ card.time }}</span>
-                            <sc-if value="{{ card.hold }}" hint-placeholder-val="{{ false }}">
-                              <span style="padding: 1px 6px; background: #3a3118; color: #dcbb6a; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">On hold</span>
+
+              <!-- Object frame: header across the lane, its stages inside by status columns -->
+              <sc-for list="{{ lane.objects }}" as="object" hint-placeholder-count="1">
+                <div style="display: flex; flex-direction: column; margin-bottom: 10px; border-top: 1px solid #2c372f; border-bottom: 1px solid #2c372f; background: #1d2420">
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 4px 12px; border-bottom: 1px solid #2c372f">
+                    <button type="button" aria-expanded="true" style="height: 24px; padding: 0 4px; border: none; background: none; color: #b7c9b9; font: inherit; cursor: pointer">&#9662;</button>
+                    <a href="Card.dc.html" style="font-weight: 600">{{ object.name }}</a>
+                    <span style="font-size: 11px; padding: 0 6px; background: #252c27; color: #8a9e8e; border-radius: 2px">{{ object.type }}</span>
+                    <span style="font-size: 11px; padding: 0 6px; background: #252c27; color: #8a9e8e; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">{{ object.status }}</span>
+                    <span style="color: #8a9e8e">{{ object.done }}</span>
+                    <sc-if value="{{ object.hold }}" hint-placeholder-val="{{ false }}">
+                      <span style="font-size: 11px; padding: 0 6px; background: #3a3118; color: #dcbb6a; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">On hold</span>
+                    </sc-if>
+                  </div>
+                  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 8px 12px 10px; align-items: start">
+                    <sc-for list="{{ object.cols }}" as="col" hint-placeholder-count="4">
+                      <div style="display: flex; flex-direction: column; gap: 8px; min-height: 36px">
+                        <sc-for list="{{ col.stages }}" as="stage" hint-placeholder-count="1">
+                          <a href="Card.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 5px 8px 6px; border: 1px solid #2c372f; border-radius: 2px; background: #171c19; color: #b7c9b9; text-decoration: none">
+                            <span style="font-weight: 600">{{ stage.name }}</span>
+                            <span style="font-size: 12px; color: #8a9e8e">{{ stage.person }}</span>
+                            <sc-if value="{{ stage.hold }}" hint-placeholder-val="{{ false }}">
+                              <span style="align-self: flex-start; font-size: 11px; padding: 0 6px; background: #3a3118; color: #dcbb6a; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">On hold</span>
                             </sc-if>
-                          </div>
-                        </div>
+                          </a>
+                        </sc-for>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+
+              <!-- Loose tiles: an object without stages, a stage without an object, a task -->
+              <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 2px 12px 0; align-items: start">
+                <sc-for list="{{ lane.loose }}" as="col" hint-placeholder-count="4">
+                  <div style="display: flex; flex-direction: column; gap: 8px">
+                    <sc-for list="{{ col.cards }}" as="card" hint-placeholder-count="1">
+                      <a href="Card.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 9px; border: 1px solid #2c372f; border-radius: 2px; background: #1d2420; color: #b7c9b9; text-decoration: none">
+                        <span style="display: flex; gap: 8px; align-items: baseline; justify-content: space-between">
+                          <span style="font-weight: 600">{{ card.title }}</span>
+                          <span style="font-size: 11px; padding: 0 6px; background: #252c27; color: #8a9e8e; border-radius: 2px; white-space: nowrap">{{ card.type }}</span>
+                        </span>
+                        <span style="font-size: 12px; color: #8a9e8e">{{ card.person }}</span>
                       </a>
                     </sc-for>
                   </div>
@@ -171,57 +163,63 @@ a{color:#8fcc9e}a:hover{color:#b7c9b9}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
 class Component extends DCLogic {
   renderVals() {
-    const card = (title, stage, person, time, kind, hold) => ({
-      title, stage, person, time,
-      blocks: kind === 'blocks', towers: kind === 'towers', empty: kind === 'empty',
-      hold: hold === true,
-    });
+    const stage = (name, person, hold) => ({ name, person, hold: hold === true });
+    const loose = (title, type, person) => ({ title, type, person });
     return {
       columns: [
-        { name: 'New', count: '3' },
-        { name: 'In Progress', count: '5' },
+        { name: 'New', count: '4' },
+        { name: 'In Progress', count: '4' },
         { name: 'In Review', count: '2' },
-        { name: 'Done', count: '4' },
+        { name: 'Done', count: '3' },
       ],
       lanes: [
         {
-          theme: 'Industrial zone', count: '8 cards',
-          cols: [
-            { cards: [
-              card('Pump station', 'ref/blockout', 'Not assigned', '0h', 'empty'),
-              card('Crane rail', 'lod00', 'Ilya Brandt', '0h', 'empty'),
-            ] },
-            { cards: [
-              card('Warehouse', 'set dressing', 'Mira Castell', '12h 30m', 'blocks'),
-              card('Boiler house', 'lod00', 'Ilya Brandt', '6h 40m', 'blocks', true),
-              card('Fuel depot', 'lods/cls', 'Tomas Reik', '3h', 'blocks'),
-            ] },
-            { cards: [
-              card('Warehouse', 'lod00', 'Mira Castell', '18h 10m', 'blocks'),
-            ] },
-            { cards: [
-              card('Warehouse', 'ref/blockout', 'Mira Castell', '5h', 'blocks'),
-              card('Gatehouse', 'lod00', 'Tomas Reik', '9h 20m', 'blocks'),
-            ] },
+          theme: 'Industrial zone', count: '2 objects · 9 cards',
+          objects: [
+            {
+              name: 'Boiler house', type: 'MP asset', status: 'In Progress', done: '1 of 3 stages done', hold: false,
+              cols: [
+                { stages: [stage('set dressing', 'Not assigned')] },
+                { stages: [stage('lod00', 'Ilya Brandt', true)] },
+                { stages: [] },
+                { stages: [stage('ref/blockout', 'Ilya Brandt')] },
+              ],
+            },
+            {
+              name: 'Warehouse', type: 'MP asset', status: 'In Review', done: '1 of 4 stages done', hold: false,
+              cols: [
+                { stages: [] },
+                { stages: [stage('set dressing', 'Mira Castell'), stage('lods/cls', 'Tomas Reik')] },
+                { stages: [stage('lod00', 'Mira Castell')] },
+                { stages: [stage('ref/blockout', 'Mira Castell')] },
+              ],
+            },
+          ],
+          loose: [
+            { cards: [loose('Pump station', 'MP asset', 'Not assigned')] },
+            { cards: [] },
+            { cards: [loose('Gatehouse', 'lods/cls', 'Tomas Reik')] },
+            { cards: [] },
           ],
         },
         {
-          theme: 'Skyscrapers', count: '6 cards',
-          cols: [
-            { cards: [
-              card('Tower C', 'ref/blockout', 'Not assigned', '0h', 'empty'),
-            ] },
-            { cards: [
-              card('Tower A', 'lod00', 'Dana Whitlow', '14h', 'towers'),
-              card('Tower B', 'ref/blockout', 'Sven Arkady', '2h 15m', 'towers'),
-            ] },
-            { cards: [
-              card('Plaza', 'lods/cls', 'Dana Whitlow', '7h 45m', 'towers'),
-            ] },
-            { cards: [
-              card('Tower A', 'ref/blockout', 'Dana Whitlow', '4h 30m', 'towers'),
-              card('Skybridge', 'lod00', 'Sven Arkady', '11h', 'towers'),
-            ] },
+          theme: 'Skyscrapers', count: '1 object · 4 cards',
+          objects: [
+            {
+              name: 'Tower A', type: 'MP asset', status: 'In Progress', done: '1 of 3 stages done', hold: false,
+              cols: [
+                { stages: [stage('set dressing', 'Not assigned')] },
+                { stages: [stage('lod00', 'Dana Whitlow')] },
+                { stages: [] },
+                { stages: [stage('ref/blockout', 'Dana Whitlow')] },
+              ],
+            },
+          ],
+          loose: [
+            { cards: [loose('Skybridge', 'Unique asset', 'Sven Arkady')] },
+            { cards: [] },
+            { cards: [] },
+            { cards: [] },
           ],
         },
       ],
