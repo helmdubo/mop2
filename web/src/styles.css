@@ -983,56 +983,6 @@ label.inline-label {
   gap: 6px;
 }
 
-/* Рамка объекта на доске: заголовок на всю ширину темы, стадии внутри по столбцам. */
-.board-frame {
-  margin: 0 0 10px;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.board-frame-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
-}
-
-.board-frame .board-frame-head:last-child {
-  border-bottom: none;
-}
-
-.frame-toggle {
-  height: 24px;
-  padding: 0 4px;
-  font-size: 13px;
-}
-
-.frame-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.board-frame.dimmed .frame-name {
-  color: var(--muted);
-}
-
-.board-frame-body {
-  padding: 8px 12px 10px;
-}
-
-.board-loose {
-  padding-top: 2px;
-}
-
-.tile.compact {
-  padding: 5px 8px 6px;
-  gap: 2px;
-  background: var(--bg);
-}
-
 /* Название стадии или типа на плитке: как в справочнике (lod00, ref/blockout), без заглавных. */
 .badge {
   padding: 0 6px;
