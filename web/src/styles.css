@@ -983,6 +983,21 @@ label.inline-label {
   gap: 6px;
 }
 
+/* Название стадии или типа на плитке: как в справочнике (lod00, ref/blockout), без заглавных. */
+.badge {
+  padding: 0 6px;
+  border-radius: var(--radius);
+  font-size: 11px;
+  white-space: nowrap;
+  background: var(--neutral-bg);
+  color: var(--neutral-ink);
+}
+
+.tree-table thead th.stage-col {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .tile.dimmed .tile-title {
   color: var(--muted);
 }

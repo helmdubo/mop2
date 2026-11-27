@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Card panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#171c19}
+a{color:#8fcc9e}a:hover{color:#b7c9b9}
+</style>
+</helmet>
+<div style="width: 460px; height: 1320px; box-sizing: border-box; display: flex; flex-direction: column; background: #1d2420; border-left: 1px solid #2c372f; color: #b7c9b9; font-family: 'IBM Plex Mono', ui-monospace, Consolas, monospace; font-size: 13px; line-height: 1.5">
+
+  <div style="padding: 14px 18px 12px; border-bottom: 1px solid #2c372f; display: flex; gap: 12px; align-items: flex-start; justify-content: space-between">
+    <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+      <div style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Harbor District / Industrial zone / Warehouse</div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline">
+        <h1 style="margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3">lod00</h1>
+        <span style="font-size: 11px; padding: 1px 6px; background: #22362a; color: #9ad3a8; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">In Review</span>
+      </div>
+    </div>
+    <button type="button" aria-label="Close" style="width: 30px; height: 30px; border: 1px solid #2c372f; border-radius: 2px; background: #171c19; color: #b7c9b9; font: inherit; cursor: pointer">×</button>
+  </div>
+
+  <div style="padding: 14px 18px; border-bottom: 1px solid #2c372f; display: flex; flex-direction: column; gap: 8px">
+    <div style="height: 200px; background: #232d26; border: 1px solid #2c372f; border-radius: 2px; overflow: hidden">
+      <svg role="img" aria-label="Placeholder for the image from the latest showing" viewBox="0 0 420 200" preserveAspectRatio="xMidYMax meet" style="display: block; width: 100%; height: 200px">
+        <g fill="none" stroke="#8fcc9e" stroke-width="1.4" opacity="0.8">
+          <path d="M70 176 L70 96 L186 62 L186 176 Z"></path>
+          <path d="M186 62 L290 86 L290 176 L186 176"></path>
+          <path d="M70 96 L172 120 L290 86"></path>
+          <path d="M172 120 L172 176"></path>
+          <path d="M96 176 L96 140 L130 132 L130 176"></path>
+          <path d="M206 112 L230 118 L230 140 L206 134 Z"></path>
+          <path d="M246 122 L270 128 L270 150 L246 144 Z"></path>
+          <path d="M316 176 L316 134 L378 134 L378 176"></path>
+          <path d="M30 176 L400 176"></path>
+        </g>
+      </svg>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; font-size: 12px; color: #8a9e8e">
+      <span>Showing for review · Nov 26, 18:05</span>
+      <a href="#discord-message">Open the message in Discord</a>
+    </div>
+  </div>
+
+  <div style="padding: 14px 18px; border-bottom: 1px solid #2c372f; display: flex; flex-direction: column; gap: 10px">
+    <div style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Review</div>
+    <div>Waiting for Jonas Hale since Nov 26.</div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+      <button type="button" style="height: 30px; padding: 0 14px; border: 1px solid #8fcc9e; border-radius: 2px; background: #8fcc9e; color: #121613; font: inherit; font-weight: 600; cursor: pointer">Accept</button>
+      <button type="button" style="height: 30px; padding: 0 14px; border: 1px solid #2c372f; border-radius: 2px; background: #171c19; color: #b7c9b9; font: inherit; cursor: pointer">Return with a note</button>
+    </div>
+    <div style="font-size: 12px; color: #8a9e8e">Only the reviewer sees these buttons. The note is posted to the Discord thread.</div>
+  </div>
+
+  <div style="padding: 14px 18px; border-bottom: 1px solid #2c372f; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 7px 12px">
+    <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Type</span><span>lod00 · Delivery</span>
+    <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Pipeline</span><span>Midpoly asset</span>
+    <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Cell</span><span>Cell North</span>
+    <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Assignee</span><span>Mira Castell</span>
+    <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Reviewer</span><span>Jonas Hale</span>
+    <span style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Thread</span><a href="#discord-thread">#warehouse in Discord</a>
+  </div>
+
+  <div style="padding: 14px 18px; border-bottom: 1px solid #2c372f; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; gap: 12px; align-items: baseline; justify-content: space-between">
+      <div style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">Time</div>
+      <div><span style="font-weight: 600; color: #8fcc9e">18h 10m</span> <span style="color: #8a9e8e">· 2 people</span></div>
+    </div>
+    <div style="display: flex; flex-direction: column">
+      <sc-for list="{{ entries }}" as="entry" hint-placeholder-count="4">
+        <div style="display: grid; grid-template-columns: 62px 58px minmax(0, 1fr); gap: 4px 10px; padding: 6px 0; border-top: 1px solid #2c372f; align-items: baseline">
+          <span style="white-space: nowrap">{{ entry.day }}</span>
+          <span style="font-weight: 600; white-space: nowrap">{{ entry.time }}</span>
+          <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+            <span>{{ entry.person }}</span>
+            <span style="font-size: 12px; color: #8a9e8e">{{ entry.comment }}</span>
+            <span style="display: flex; flex-wrap: wrap; gap: 6px">
+              <sc-if value="{{ entry.late }}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; padding: 1px 6px; background: #3a3118; color: #dcbb6a; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">{{ entry.lateText }}</span></sc-if>
+              <sc-if value="{{ entry.edited }}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; padding: 1px 6px; border: 1px solid #8a9e8e; color: #b7c9b9; border-radius: 2px; letter-spacing: 0.06em; text-transform: uppercase">Edited</span></sc-if>
+            </span>
+          </span>
+        </div>
+      </sc-for>
+    </div>
+    <a href="Time.dc.html" style="font-size: 12px">All time records of this card</a>
+  </div>
+
+  <div style="padding: 14px 18px; border-bottom: 1px solid #2c372f; display: flex; flex-direction: column; gap: 8px">
+    <div style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a9e8e">History</div>
+    <div style="display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 5px 10px">
+      <span style="color: #8a9e8e">Nov 26</span><span>In Progress → In Review · Mira Castell</span>
+      <span style="color: #8a9e8e">Nov 20</span><span>New → In Progress · Mira Castell</span>
+      <span style="color: #8a9e8e">Nov 19</span><span>Assigned to Mira Castell · Jonas Hale</span>
+      <span style="color: #8a9e8e">Nov 18</span><span>Created · Petra Novak</span>
+    </div>
+  </div>
+
+  <div style="margin-top: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+      <button type="button" style="height: 30px; padding: 0 14px; border: 1px solid #2c372f; border-radius: 2px; background: #171c19; color: #dcbb6a; font: inherit; cursor: pointer">Put on hold</button>
+      <button type="button" style="height: 30px; padding: 0 14px; border: 1px solid #2c372f; border-radius: 2px; background: #171c19; color: #b7c9b9; font: inherit; cursor: pointer">Archive</button>
+    </div>
+    <div style="font-size: 12px; color: #8a9e8e">On hold asks for a reason and goes to the history. PM, or the cell lead in their own cell.</div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":460,"height":1320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const entry = (day, time, person, comment, late, edited) => ({
+      day, time, person, comment,
+      late: Boolean(late), lateText: late || '', edited: edited === true,
+    });
+    return {
+      entries: [
+        entry('Nov 26', '3h 30m', 'Mira Castell', 'Roof seams after review'),
+        entry('Nov 25', '6h 10m', 'Mira Castell', 'Walls, doors and roof'),
+        entry('Nov 24', '2h', 'Mira Castell', 'Facade textures', 'Late +2d', true),
+        entry('Nov 23', '5h', 'Mira Castell', 'Main volume'),
+        entry('Nov 23', '1h 30m', 'Jonas Hale', 'Paintover and notes for the artist'),
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

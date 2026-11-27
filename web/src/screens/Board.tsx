@@ -87,7 +87,7 @@ function Tile({
     <button type="button" className={archived ? 'tile dimmed' : 'tile'} onClick={() => onOpen(card.id)}>
       <span className="tile-top">
         <span className="tile-title">{label.title}</span>
-        {label.badge && <Tag>{label.badge}</Tag>}
+        {label.badge && <span className="badge">{label.badge}</span>}
       </span>
       <span className="tile-person">{personName(data, card.assignee_id)}</span>
       {(card.is_on_hold || archived) && (

@@ -72,7 +72,9 @@ function LaneBlock({
                 <th>{t('work.col.card')}</th>
                 <th>{t('work.col.status')}</th>
                 {table.columns.map((column) => (
-                  <th key={column.cardTypeId}>{column.name}</th>
+                  <th key={column.cardTypeId} className="stage-col">
+                    {column.name}
+                  </th>
                 ))}
               </tr>
             </thead>

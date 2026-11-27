@@ -128,6 +128,7 @@ docs/state.md         журнал: что собрано, что провере
 docs/decisions/       принятые решения по шагам: читать перед миграцией, правами, входом, вебом
 docs/decisions/step2-cards.md  решения части B шага 2: карточки, статусы, каналы бота, задания бота
 docs/acceptance/      сценарии приёмки для Founder
+docs/mockups/         макеты экранов, которые Founder принял (`step2/` — доска, панель карточки, «Время»)
 docs/setup/           пошаговые инструкции для Founder: что настроить в Google, Supabase, Cloudflare
 supabase/migrations/  схема и права
 supabase/tests/       тесты базы, включая тесты по ролям
