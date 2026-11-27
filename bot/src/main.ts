@@ -6,6 +6,8 @@ import { handleInteraction } from './commands/handlers.js';
 import { ConfigError, loadBotConfig } from './config.js';
 import { logError, logInfo } from './log.js';
 import { createMopClient } from './mop/client.js';
+import { createEntryStore } from './probe/entries.js';
+import { createZoneCache } from './probe/zones.js';
 
 async function main(): Promise<void> {
   const config = loadBotConfig(process.env);
@@ -16,10 +18,12 @@ async function main(): Promise<void> {
   // Упоминаний по умолчанию нет ни в одном сообщении бота; /mention-test разрешает одно явно.
   const client = new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: { parse: [] } });
   const allowed = { guildId: config.discord.guildId, categoryId: config.discord.categoryId };
+  // Записи проб и пояса людей для подсказок — только в памяти, до перезапуска бота.
+  const ctx = { allowed, mop, entries: createEntryStore(), zones: createZoneCache() };
 
   client.once(Events.ClientReady, () => logInfo('connected to Discord'));
   client.on(Events.InteractionCreate, (interaction) => {
-    handleInteraction(interaction, { allowed, mop }).catch((error: unknown) => logError('interaction failed', error));
+    handleInteraction(interaction, ctx).catch((error: unknown) => logError('interaction failed', error));
   });
   client.on(Events.Error, (error) => logError('Discord client error', error));
 

@@ -11,7 +11,9 @@ import { MessageFlags, type Interaction } from 'discord.js';
 import { t } from '../i18n/index.js';
 import type { MopClient } from '../mop/client.js';
 import type { Whoami } from '../mop/types.js';
-import { COMMAND, MODAL } from './definitions.js';
+import { createEntryStore, type EntryStore } from '../probe/entries.js';
+import { createZoneCache, type ZoneCache } from '../probe/zones.js';
+import { COMMAND, MODAL, entryCustomId } from './definitions.js';
 import { handleInteraction, type Context, type FetchLike } from './handlers.js';
 
 const GUILD = '100000000000000001';
@@ -33,7 +35,7 @@ const USER_IMAGE_URL = `${CDN_HOST}/ephemeral-attachments/1/2/shot.png?ex=7fffff
 const BOT_COPY_URL = `${CDN_HOST}/attachments/1/3/showing.png?ex=7fffffff&is=1&hm=fake`;
 
 type Place = 'text' | 'post' | 'outsideText' | 'otherGuild' | 'orphanPost' | 'notCached';
-type Kind = 'chat' | 'modal' | 'messageMenu' | 'button';
+type Kind = 'chat' | 'modal' | 'messageMenu' | 'button' | 'autocomplete';
 
 type Recorded = {
   accessed: Set<string>;
@@ -48,7 +50,11 @@ type FakeOptions = {
   customId?: string;
   strings?: Record<string, string | null>;
   attachment?: { url: string; contentType: string | null; size: number };
-  fields?: { hours?: string; complexity?: string[] };
+  fields?: { hours?: string; complexity?: string[]; time?: string; date?: string; comment?: string };
+  // Поле подсказки, в котором человек сейчас печатает.
+  focused?: { name: string; value: string };
+  // Кто нажал: по умолчанию AUTHOR.
+  userId?: string;
   showModalThrows?: boolean;
 };
 
@@ -84,7 +90,7 @@ function fakeInteraction(opts: FakeOptions): { interaction: Interaction; rec: Re
     notCached: TEXT_IN,
   }[opts.place];
   const guildId = opts.place === 'otherGuild' ? OTHER_GUILD : GUILD;
-  const state = { deferred: false, replied: false };
+  const state = { deferred: false, replied: false, responded: false };
   const record = (method: string) => (payload: unknown) => {
     rec.events.push({ method, payload });
     if (payload && typeof payload === 'object' && 'content' in payload) {
@@ -92,15 +98,17 @@ function fakeInteraction(opts: FakeOptions): { interaction: Interaction; rec: Re
     }
     if (method === 'deferReply') state.deferred = true;
     if (method === 'reply') state.replied = true;
+    if (method === 'respond') state.responded = true;
     return Promise.resolve();
   };
+  const fields: Record<string, string | undefined> = { ...opts.fields, complexity: undefined };
 
   const base = {
     channelId,
     guildId,
     guild: { channels: { cache: channels } },
     client: { channels: { cache: channels } },
-    user: { id: AUTHOR },
+    user: { id: opts.userId ?? AUTHOR },
     member: { id: SOMEONE_ELSE },
     commandName: opts.commandName,
     customId: opts.customId,
@@ -110,16 +118,22 @@ function fakeInteraction(opts: FakeOptions): { interaction: Interaction; rec: Re
     get replied() {
       return state.replied;
     },
+    get responded() {
+      return state.responded;
+    },
     get channel() {
       return channels.get(channelId) ?? null;
     },
     targetMessage: { content: 'not for the bot', attachments: new Map() },
     inCachedGuild: () => opts.place !== 'notCached',
-    isRepliable: () => true,
+    // Как в discord.js: на подсказку отвечают списком (respond), а не сообщением.
+    isRepliable: () => opts.kind !== 'autocomplete',
+    isAutocomplete: () => opts.kind === 'autocomplete',
     isChatInputCommand: () => opts.kind === 'chat',
     isModalSubmit: () => opts.kind === 'modal',
     isMessageContextMenuCommand: () => opts.kind === 'messageMenu',
     isButton: () => opts.kind === 'button',
+    respond: record('respond'),
     reply: record('reply'),
     deferReply: record('deferReply'),
     editReply: record('editReply'),
@@ -138,9 +152,13 @@ function fakeInteraction(opts: FakeOptions): { interaction: Interaction; rec: Re
         if (!opts.attachment) throw new Error('missing attachment');
         return opts.attachment;
       },
+      getFocused: () => {
+        if (!opts.focused) throw new Error('nothing focused');
+        return { ...opts.focused, type: 3 };
+      },
     },
     fields: {
-      getTextInputValue: () => opts.fields?.hours ?? '',
+      getTextInputValue: (id: string) => fields[id] ?? '',
       getStringSelectValues: () => opts.fields?.complexity ?? [],
     },
   };
@@ -171,12 +189,28 @@ function fakeMop(answer: Whoami | Error = knownArtist()): { mop: MopClient; call
   };
 }
 
-function knownArtist(): Whoami {
+function knownArtist(timezone = 'Europe/Berlin', today = '2026-11-27'): Whoami {
   return {
     via: 'bot',
-    person: { display_name: 'Test Artist', today: '2026-11-27' },
+    person: { display_name: 'Test Artist', today, timezone },
     roles: [{ role_key: 'artist', role_name: 'Artist', cell_name: null }],
   } as unknown as Whoami;
+}
+
+// MOP, который не отвечает никогда.
+function silentMop(): { mop: MopClient; calls: MopRecord } {
+  const calls: MopRecord = { ids: [] };
+  return {
+    calls,
+    mop: {
+      signIn: () => Promise.reject(new Error('handler must not sign in')),
+      whoami: (id) => {
+        calls.ids.push(id);
+        return new Promise<Whoami>(() => undefined);
+      },
+      close: () => Promise.resolve(),
+    },
+  };
 }
 
 function fakeFetch(body: Buffer = Buffer.from('fake-png-bytes')): { fetch: FetchLike; urls: string[] } {
@@ -190,9 +224,47 @@ function fakeFetch(body: Buffer = Buffer.from('fake-png-bytes')): { fetch: Fetch
   };
 }
 
-function ctxWith(mop: MopClient, fetchImpl?: FetchLike): Context {
-  return { allowed: { guildId: GUILD, categoryId: CATEGORY }, mop, fetch: fetchImpl };
+// 27 ноября 2026, 12:00 UTC: в Берлине 13:00 того же дня.
+const NOW = new Date('2026-11-27T12:00:00Z');
+
+// Память бота: записи проб и пояса. Одна на несколько взаимодействий одного теста.
+type Memory = { entries: EntryStore; zones: ZoneCache; zoneCalls: string[] };
+
+function memory(): Memory {
+  let n = 0;
+  const zoneCalls: string[] = [];
+  const cache = createZoneCache({ waitMs: 20, now: () => NOW.getTime() });
+  const zones: ZoneCache = {
+    get: (userId, load) => {
+      zoneCalls.push(`get ${userId}`);
+      return cache.get(userId, load);
+    },
+    remember: (userId, zone) => {
+      zoneCalls.push(`remember ${userId}`);
+      cache.remember(userId, zone);
+    },
+  };
+  return { entries: createEntryStore({ newId: () => `entry-${++n}` }), zones, zoneCalls };
 }
+
+function ctxWith(mop: MopClient, fetchImpl?: FetchLike, mem: Memory = memory()): Context {
+  return {
+    allowed: { guildId: GUILD, categoryId: CATEGORY },
+    mop,
+    fetch: fetchImpl,
+    entries: mem.entries,
+    zones: mem.zones,
+    now: () => NOW,
+  };
+}
+
+// Запись автора, сделанная заранее, прямо в памяти.
+function seeded(): Memory {
+  const mem = memory();
+  mem.entries.add(AUTHOR, { minutes: 210, date: '2026-11-26', comment: 'blockout of the crate' });
+  return mem;
+}
+const SEEDED_ID = 'entry-1';
 
 let logs: string[] = [];
 beforeEach(() => {
@@ -213,7 +285,17 @@ const lastContent = (rec: Recorded) => {
 // ---------------------------------------------------------------------------------------------
 
 // Что можно прочитать до проверки категории: только то, что нужно для определения места.
-const GUARD_READS = new Set(['isRepliable', 'inCachedGuild', 'channelId', 'guild', 'guildId', 'client', 'reply']);
+const GUARD_READS = new Set([
+  'isRepliable',
+  'isAutocomplete',
+  'inCachedGuild',
+  'channelId',
+  'guild',
+  'guildId',
+  'client',
+  'reply',
+  'respond',
+]);
 
 const OUTSIDE: Place[] = ['outsideText', 'otherGuild', 'orphanPost', 'notCached'];
 
@@ -233,36 +315,48 @@ const EVERY_INTERACTION: FakeOptions[] = [
   })),
   { kind: 'messageMenu', place: 'text', commandName: 'Mark as showing' },
   { kind: 'button', place: 'text', customId: 'some-button' },
+  // Новые пути: подсказки, кнопки под ответом /logwork, форма правки — все по настоящей записи.
+  { kind: 'autocomplete', place: 'text', commandName: COMMAND.logwork, focused: { name: 'date', value: '2' } },
+  { kind: 'autocomplete', place: 'text', commandName: COMMAND.logedit, focused: { name: 'entry', value: '' } },
+  { kind: 'chat', place: 'text', commandName: COMMAND.logedit, strings: { entry: SEEDED_ID } },
+  { kind: 'button', place: 'text', customId: entryCustomId('edit', SEEDED_ID) },
+  { kind: 'button', place: 'text', customId: entryCustomId('void', SEEDED_ID) },
+  {
+    kind: 'modal',
+    place: 'text',
+    customId: entryCustomId('form', SEEDED_ID),
+    fields: { time: '2h', date: '2026-11-25', comment: 'changed' },
+  },
 ];
 
-test('outside the category: one ephemeral refusal and nothing else, on every path', async () => {
+const REFUSAL = {
+  method: 'reply',
+  payload: { content: t('common.refusedOutsideCategory'), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } },
+};
+
+test('outside the category: one ephemeral refusal (an empty list for suggestions) and nothing else, on every path', async () => {
   for (const place of OUTSIDE) {
     for (const base of EVERY_INTERACTION) {
       const what = `${base.kind} ${base.commandName ?? base.customId} at ${place}`;
       const { interaction, rec } = fakeInteraction({ ...base, place });
       const { mop, calls } = fakeMop();
       const net = fakeFetch();
-      await handleInteraction(interaction, ctxWith(mop, net.fetch));
+      const mem = seeded();
+      await handleInteraction(interaction, ctxWith(mop, net.fetch, mem));
 
-      assert.deepEqual(
-        rec.events,
-        [
-          {
-            method: 'reply',
-            payload: {
-              content: t('common.refusedOutsideCategory'),
-              flags: MessageFlags.Ephemeral,
-              allowedMentions: { parse: [] },
-            },
-          },
-        ],
-        what,
-      );
+      const expected = base.kind === 'autocomplete' ? { method: 'respond', payload: [] } : REFUSAL;
+      assert.deepEqual(rec.events, [expected], what);
       const extra = [...rec.accessed].filter((p) => !GUARD_READS.has(p));
       assert.deepEqual(extra, [], `${what}: read ${extra.join(', ')} before the guard refused`);
       assert.deepEqual(calls.ids, [], `${what}: MOP was called`);
       assert.deepEqual(net.urls, [], `${what}: something was downloaded`);
       assert.deepEqual(logs, [], `${what}: something was logged`);
+      assert.deepEqual(mem.zoneCalls, [], `${what}: the time zone memory was touched`);
+      assert.deepEqual(
+        mem.entries.list(AUTHOR),
+        [{ id: SEEDED_ID, ownerId: AUTHOR, minutes: 210, date: '2026-11-26', comment: 'blockout of the crate', voided: false }],
+        `${what}: the entry changed`,
+      );
     }
   }
 });
@@ -299,13 +393,74 @@ test('MOP is always asked on behalf of the interaction author, never an id from 
       commandName: COMMAND.logwork,
       strings: { time: '1h 40m', comment: `for <@${SOMEONE_ELSE}> ${SOMEONE_ELSE}`, date: null },
     },
+    { kind: 'autocomplete', place: 'text', commandName: COMMAND.logwork, focused: { name: 'date', value: SOMEONE_ELSE } },
+    {
+      kind: 'modal',
+      place: 'post',
+      customId: entryCustomId('form', SEEDED_ID),
+      fields: { time: '2h', date: '', comment: `for <@${SOMEONE_ELSE}> ${SOMEONE_ELSE}` },
+    },
   ];
   for (const run of runs) {
     const { interaction } = fakeInteraction(run);
     const { mop, calls } = fakeMop();
-    await handleInteraction(interaction, ctxWith(mop));
-    assert.deepEqual(calls.ids, [AUTHOR], `${run.commandName} at ${run.place}`);
+    await handleInteraction(interaction, ctxWith(mop, undefined, seeded()));
+    assert.deepEqual(calls.ids, [AUTHOR], `${run.kind} ${run.commandName ?? run.customId} at ${run.place}`);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Чья запись пробы: только автор взаимодействия
+// ---------------------------------------------------------------------------------------------
+
+test('only the person who made an entry can open, edit or void it, even with its id in hand', async () => {
+  const runs: FakeOptions[] = [
+    { kind: 'button', place: 'text', customId: entryCustomId('edit', SEEDED_ID), userId: SOMEONE_ELSE },
+    { kind: 'button', place: 'text', customId: entryCustomId('void', SEEDED_ID), userId: SOMEONE_ELSE },
+    {
+      kind: 'modal',
+      place: 'text',
+      customId: entryCustomId('form', SEEDED_ID),
+      userId: SOMEONE_ELSE,
+      fields: { time: '1h', date: '2026-11-20', comment: 'not mine' },
+    },
+    { kind: 'chat', place: 'text', commandName: COMMAND.logedit, userId: SOMEONE_ELSE, strings: { entry: SEEDED_ID } },
+  ];
+  for (const run of runs) {
+    const what = `${run.kind} ${run.commandName ?? run.customId}`;
+    const mem = seeded();
+    // У другого человека есть своя запись: иначе /logedit ответил бы «нечего править».
+    mem.entries.add(SOMEONE_ELSE, { minutes: 60, date: '2026-11-27', comment: 'own entry' });
+    const { interaction, rec } = fakeInteraction(run);
+    const { mop, calls } = fakeMop();
+    await handleInteraction(interaction, ctxWith(mop, undefined, mem));
+    assert.equal(lastContent(rec), t('entry.notYours'), what);
+    assert.equal(rec.events.some((e) => e.method === 'showModal'), false, `${what}: a form was opened`);
+    assert.equal(rec.accessed.has('fields'), false, `${what}: the form was read`);
+    assert.deepEqual(calls.ids, [], `${what}: MOP was called`);
+    assert.deepEqual(mem.entries.get(AUTHOR, SEEDED_ID), {
+      id: SEEDED_ID,
+      ownerId: AUTHOR,
+      minutes: 210,
+      date: '2026-11-26',
+      comment: 'blockout of the crate',
+      voided: false,
+    });
+  }
+});
+
+test('suggestions for /logedit list only the caller own entries', async () => {
+  const mem = seeded();
+  mem.entries.add(SOMEONE_ELSE, { minutes: 60, date: '2026-11-27', comment: 'own entry' });
+  const { interaction, rec } = fakeInteraction({
+    kind: 'autocomplete',
+    place: 'text',
+    commandName: COMMAND.logedit,
+    focused: { name: 'entry', value: '' },
+    userId: SOMEONE_ELSE,
+  });
+  await handleInteraction(interaction, ctxWith(fakeMop().mop, undefined, mem));
+  assert.deepEqual(rec.events, [{ method: 'respond', payload: [{ name: 'Fri 27 Nov · 1h · own entry', value: 'entry-2' }] }]);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -343,12 +498,23 @@ test('every message the bot sends allows no mentions, except /mention-test, whic
     { opts: { kind: 'chat', place: 'text', commandName: COMMAND.mentionTest } },
     { opts: { kind: 'modal', place: 'text', customId: MODAL.remaining, fields: { hours: '6' } } },
     { opts: { kind: 'modal', place: 'post', customId: MODAL.estimate, fields: { hours: '12', complexity: ['medium'] } } },
+    { opts: { kind: 'button', place: 'text', customId: entryCustomId('void', SEEDED_ID) } },
+    { opts: { kind: 'button', place: 'text', customId: entryCustomId('edit', 'entry-404') } },
+    {
+      opts: {
+        kind: 'modal',
+        place: 'post',
+        customId: entryCustomId('form', SEEDED_ID),
+        fields: { time: '4h', date: '', comment: '@everyone <@&500000000000000001>' },
+      },
+    },
+    { opts: { kind: 'chat', place: 'text', commandName: COMMAND.logedit, userId: SOMEONE_ELSE, strings: { entry: 'x' } } },
   ];
   let mentionSends = 0;
   for (const run of runs) {
     const { interaction, rec } = fakeInteraction(run.opts);
     const { mop } = fakeMop(run.mop);
-    await handleInteraction(interaction, ctxWith(mop, fakeFetch().fetch));
+    await handleInteraction(interaction, ctxWith(mop, fakeFetch().fetch, seeded()));
     assert.ok(rec.sends.length > 0, `${run.opts.commandName ?? run.opts.customId} sent nothing`);
     for (const send of rec.sends) {
       const isMentionPost = run.opts.commandName === COMMAND.mentionTest && send.where === 'channel.send';
@@ -516,4 +682,224 @@ test('inside the category the estimate form answer names the chosen complexity',
     t('estimate.result', { hours: '12', complexity: t('estimate.complexity.complex'), probe: t('common.probeOnly') }),
   );
   assert.deepEqual(calls.ids, []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// /logwork, подсказки дня, Edit, Void, /logedit — пробы, всё только в памяти бота
+// ---------------------------------------------------------------------------------------------
+
+type ButtonJson = { custom_id?: string; label?: string };
+
+function buttonsOf(payload: Record<string, unknown>): ButtonJson[] {
+  const rows = (payload.components ?? []) as { toJSON: () => { components: ButtonJson[] } }[];
+  return rows.flatMap((row) => row.toJSON().components);
+}
+
+async function run(opts: FakeOptions, mem: Memory, answer?: Whoami | Error) {
+  const { interaction, rec } = fakeInteraction(opts);
+  const { mop, calls } = fakeMop(answer);
+  await handleInteraction(interaction, ctxWith(mop, undefined, mem));
+  return { rec, calls };
+}
+
+test('/logwork keeps the entry in memory and answers privately with Edit and Void', async () => {
+  const mem = memory();
+  const { rec } = await run(
+    { kind: 'chat', place: 'text', commandName: COMMAND.logwork, strings: { time: '3h30m', comment: 'crate', date: '26.11' } },
+    mem,
+  );
+  const answer = rec.sends.at(-1)?.payload ?? {};
+  assert.equal(
+    answer.content,
+    `${t('logwork.understood', { duration: '3 h 30 min', comment: 'crate', date: '2026-11-26', probe: t('common.probeKept') })}\n${t('logwork.todayFromMop')}`,
+  );
+  assert.deepEqual(
+    buttonsOf(answer).map((b) => [b.label, b.custom_id]),
+    [
+      ['Edit', entryCustomId('edit', 'entry-1')],
+      ['Void', entryCustomId('void', 'entry-1')],
+    ],
+  );
+  assert.deepEqual(mem.entries.list(AUTHOR).map((e) => [e.minutes, e.date, e.comment]), [[210, '2026-11-26', 'crate']]);
+  assert.deepEqual(logs, [], 'something about the entry was logged');
+});
+
+test('/logwork with a bad time or date keeps nothing', async () => {
+  for (const strings of [
+    { time: '1.5', comment: 'c', date: null },
+    { time: '1h', comment: '   ', date: null },
+    { time: '1h', comment: 'c', date: '28.11' },
+    { time: '1h', comment: 'c', date: '2026-02-30' },
+  ]) {
+    const mem = memory();
+    const { rec } = await run({ kind: 'chat', place: 'text', commandName: COMMAND.logwork, strings }, mem);
+    assert.equal(buttonsOf(rec.sends.at(-1)?.payload ?? {}).length, 0, JSON.stringify(strings));
+    assert.deepEqual(mem.entries.list(AUTHOR), [], JSON.stringify(strings));
+  }
+});
+
+test('date suggestions follow the person time zone from MOP and narrow by what is typed', async () => {
+  const mem = memory();
+  const ask = (value: string, answer?: Whoami) =>
+    run({ kind: 'autocomplete', place: 'text', commandName: COMMAND.logwork, focused: { name: 'date', value } }, mem, answer);
+
+  // 12:00 UTC: в Кирибати уже 28 ноября.
+  const first = await ask('', knownArtist('Pacific/Kiritimati'));
+  const choices = first.rec.events[0]?.payload as { name: string; value: string }[];
+  assert.equal(choices.length, 14);
+  assert.deepEqual(choices[0], { name: 'Today · Sat 28 Nov', value: '2026-11-28' });
+  assert.deepEqual(choices[1], { name: 'Yesterday · Fri 27 Nov', value: '2026-11-27' });
+  assert.deepEqual(choices[13], { name: 'Sun 15 Nov', value: '2026-11-15' });
+
+  // Пояс запомнен: на следующие нажатия MOP не спрашивается.
+  const second = await ask('thu');
+  assert.deepEqual(second.calls.ids, []);
+  assert.deepEqual(second.rec.events[0]?.payload, [
+    { name: 'Thu 26 Nov', value: '2026-11-26' },
+    { name: 'Thu 19 Nov', value: '2026-11-19' },
+  ]);
+});
+
+test('date suggestions are empty, not the computer date, while MOP has not answered', async () => {
+  const mem = memory();
+  const { interaction, rec } = fakeInteraction({
+    kind: 'autocomplete',
+    place: 'text',
+    commandName: COMMAND.logwork,
+    focused: { name: 'date', value: '' },
+  });
+  const { mop, calls } = silentMop();
+  await handleInteraction(interaction, ctxWith(mop, undefined, mem));
+  assert.deepEqual(rec.events, [{ method: 'respond', payload: [] }]);
+  assert.deepEqual(calls.ids, [AUTHOR]);
+
+  for (const answer of [new Error('down'), { ...knownArtist(), person: null } as unknown as Whoami]) {
+    const r = await run(
+      { kind: 'autocomplete', place: 'text', commandName: COMMAND.logwork, focused: { name: 'date', value: '' } },
+      memory(),
+      answer,
+    );
+    assert.deepEqual(r.rec.events, [{ method: 'respond', payload: [] }]);
+    logs.length = 0;
+  }
+});
+
+test('Edit opens the form filled with the entry; submitting it answers what changed', async () => {
+  const mem = seeded();
+  const opened = await run({ kind: 'button', place: 'text', customId: entryCustomId('edit', SEEDED_ID) }, mem);
+  const modal = opened.rec.events.find((e) => e.method === 'showModal')?.payload as { toJSON: () => { custom_id: string } };
+  assert.equal(modal.toJSON().custom_id, entryCustomId('form', SEEDED_ID));
+  assert.deepEqual(opened.calls.ids, [], 'opening the form must not wait for MOP');
+
+  const { rec } = await run(
+    {
+      kind: 'modal',
+      place: 'text',
+      customId: entryCustomId('form', SEEDED_ID),
+      fields: { time: '4h', date: '25.11', comment: 'blockout of the crate' },
+    },
+    mem,
+  );
+  assert.equal(
+    lastContent(rec),
+    t('entry.changed', {
+      changes: [
+        t('entry.change.minutes', { was: '3 h 30 min', became: '4 h' }),
+        t('entry.change.date', { was: '2026-11-26', became: '2026-11-25' }),
+      ].join('\n'),
+      probe: t('common.probeKept'),
+    }),
+  );
+  assert.deepEqual(mem.entries.get(AUTHOR, SEEDED_ID)?.minutes, 240);
+  assert.deepEqual(logs, []);
+});
+
+test('the edit form uses the same rules as /logwork and keeps the entry on a mistake', async () => {
+  const cases: [FakeOptions['fields'], string][] = [
+    [{ time: '90', date: '', comment: 'c' }, t('logwork.error.format')],
+    [{ time: '1h', date: '', comment: ' ' }, t('logwork.error.commentEmpty')],
+    [{ time: '1h', date: '2026-11-28', comment: 'c' }, t('logwork.error.dateFuture')],
+    [{ time: '1h', date: '31.02', comment: 'c' }, t('logwork.error.dateFormat')],
+  ];
+  for (const [fields, expected] of cases) {
+    const mem = seeded();
+    const { rec } = await run({ kind: 'modal', place: 'text', customId: entryCustomId('form', SEEDED_ID), fields }, mem);
+    assert.equal(lastContent(rec), expected, JSON.stringify(fields));
+    assert.equal(mem.entries.get(AUTHOR, SEEDED_ID)?.minutes, 210);
+  }
+});
+
+test('an unchanged form says so; an empty day means today', async () => {
+  const mem = seeded();
+  const same = await run(
+    {
+      kind: 'modal',
+      place: 'text',
+      customId: entryCustomId('form', SEEDED_ID),
+      fields: { time: '3h 30m', date: '2026-11-26', comment: 'blockout of the crate' },
+    },
+    mem,
+  );
+  assert.equal(lastContent(same.rec), t('entry.unchanged', { probe: t('common.probeKept') }));
+  await run(
+    { kind: 'modal', place: 'text', customId: entryCustomId('form', SEEDED_ID), fields: { time: '3h 30m', date: '', comment: 'x' } },
+    mem,
+  );
+  assert.equal(mem.entries.get(AUTHOR, SEEDED_ID)?.date, '2026-11-27');
+});
+
+test('Void marks the entry voided, keeps it, and it can no longer be edited', async () => {
+  const mem = seeded();
+  const { rec } = await run({ kind: 'button', place: 'text', customId: entryCustomId('void', SEEDED_ID) }, mem);
+  assert.equal(
+    lastContent(rec),
+    t('entry.voided', { entry: '3 h 30 min · blockout of the crate · 2026-11-26', probe: t('common.probeKept') }),
+  );
+  assert.equal(mem.entries.get(AUTHOR, SEEDED_ID)?.voided, true);
+  for (const opts of [
+    { kind: 'button', place: 'text', customId: entryCustomId('void', SEEDED_ID) },
+    { kind: 'button', place: 'text', customId: entryCustomId('edit', SEEDED_ID) },
+    { kind: 'modal', place: 'text', customId: entryCustomId('form', SEEDED_ID), fields: { time: '1h', comment: 'c' } },
+  ] as FakeOptions[]) {
+    const again = await run(opts, mem);
+    assert.equal(lastContent(again.rec), t('entry.alreadyVoided'), opts.customId);
+    assert.equal(again.rec.events.some((e) => e.method === 'showModal'), false);
+  }
+  // Аннулированную не предлагают и не открывают: править больше нечего.
+  const list = await run({ kind: 'autocomplete', place: 'text', commandName: COMMAND.logedit, focused: { name: 'entry', value: '' } }, mem);
+  assert.deepEqual(list.rec.events, [{ method: 'respond', payload: [] }]);
+  const edit = await run({ kind: 'chat', place: 'text', commandName: COMMAND.logedit, strings: { entry: SEEDED_ID } }, mem);
+  assert.equal(lastContent(edit.rec), t('logedit.nothing', { probe: t('common.probeKept') }));
+});
+
+test('/logedit suggests own entries newest first and opens the same form', async () => {
+  const mem = seeded();
+  mem.entries.add(AUTHOR, { minutes: 45, date: '2026-11-27', comment: 'daily sync' });
+  const list = await run({ kind: 'autocomplete', place: 'text', commandName: COMMAND.logedit, focused: { name: 'entry', value: '' } }, mem);
+  assert.deepEqual(list.rec.events[0]?.payload, [
+    { name: 'Fri 27 Nov · 45m · daily sync', value: 'entry-2' },
+    { name: 'Thu 26 Nov · 3h 30m · blockout of the crate', value: SEEDED_ID },
+  ]);
+  const narrowed = await run({ kind: 'autocomplete', place: 'text', commandName: COMMAND.logedit, focused: { name: 'entry', value: 'crate' } }, mem);
+  assert.deepEqual(narrowed.rec.events[0]?.payload, [{ name: 'Thu 26 Nov · 3h 30m · blockout of the crate', value: SEEDED_ID }]);
+
+  const opened = await run({ kind: 'chat', place: 'text', commandName: COMMAND.logedit, strings: { entry: SEEDED_ID } }, mem);
+  const modal = opened.rec.events.find((e) => e.method === 'showModal')?.payload as { toJSON: () => { custom_id: string } };
+  assert.equal(modal.toJSON().custom_id, entryCustomId('form', SEEDED_ID));
+  assert.deepEqual(opened.calls.ids, []);
+
+  const unknown = await run({ kind: 'chat', place: 'text', commandName: COMMAND.logedit, strings: { entry: 'typed text' } }, mem);
+  assert.equal(lastContent(unknown.rec), t('entry.notYours'));
+});
+
+test('/logedit with no entries says there is nothing to edit yet', async () => {
+  const { rec } = await run({ kind: 'chat', place: 'text', commandName: COMMAND.logedit, strings: { entry: 'x' } }, memory());
+  assert.equal(lastContent(rec), t('logedit.nothing', { probe: t('common.probeKept') }));
+});
+
+test('a failure inside a button or form is logged without the entry id', async () => {
+  const mem = seeded();
+  await run({ kind: 'button', place: 'text', customId: entryCustomId('edit', SEEDED_ID), showModalThrows: true }, mem);
+  assert.equal(logs.length, 1);
+  assert.ok(!logs[0]?.includes(SEEDED_ID), logs[0]);
 });

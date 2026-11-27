@@ -33,3 +33,11 @@ export function parseDuration(input: string): DurationResult {
 export function splitMinutes(minutes: number): { h: number; m: number } {
   return { h: Math.floor(minutes / 60), m: minutes % 60 };
 }
+
+// Время в том виде, в каком его вписывают (3h 30m, 2h, 45m): им заполняется форма правки, и
+// parseDuration читает его обратно. От языка интерфейса не зависит.
+export function formatDuration(minutes: number): string {
+  const { h, m } = splitMinutes(minutes);
+  if (h && m) return `${h}h ${m}m`;
+  return h ? `${h}h` : `${m}m`;
+}

@@ -15,9 +15,17 @@ test('command and option descriptions fit 100 characters', () => {
 
 test('modal titles and labels fit 45 characters', () => {
   for (const [key, text] of Object.entries(en)) {
-    if (/\.modal\.(title|hours|complexity)$/.test(key)) {
+    if (/\.modal\.(title|hours|complexity|time|date|comment)$/.test(key)) {
       assert.ok(text.length <= 45, `${key} is ${text.length} characters`);
     }
+  }
+});
+
+// Ограничения Discord: подсказка в поле формы — до 100 символов, подпись кнопки — до 80.
+test('form placeholders fit 100 characters and button labels fit 80', () => {
+  for (const [key, text] of Object.entries(en)) {
+    if (/\.modal\.\w+Placeholder$/.test(key)) assert.ok(text.length <= 100, `${key} is ${text.length} characters`);
+    if (/\.button\./.test(key)) assert.ok(text.length <= 80, `${key} is ${text.length} characters`);
   }
 });
 

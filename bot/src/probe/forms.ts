@@ -15,7 +15,9 @@ export const LIMITS = {
   hoursField: 10,
   logworkTime: 20,
   logworkComment: 1000,
-  logworkDate: 10,
+  // Не только дата: по этому полю человек сужает подсказки («yesterday», «thu 26 nov»).
+  logworkDate: 20,
+  logeditEntry: 100,
   showingNote: 200,
   authorName: 100,
 } as const;
