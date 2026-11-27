@@ -14,6 +14,8 @@ const ENTRIES = {
   errors: 'src/errors.ts',
   labels: 'src/labels.ts',
   order: 'src/order.ts',
+  cards: 'src/cards.ts',
+  cardRpc: 'src/cardRpc.ts',
   i18n: 'src/i18n/index.ts',
   en: 'src/i18n/en.ts',
 };

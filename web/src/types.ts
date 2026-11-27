@@ -113,6 +113,8 @@ export type Project = {
   kind: ProjectKind;
   is_archived: boolean;
   created_at: string;
+  // PM проекта (шаг 2); ставит только Founder функцией project_set_pm.
+  pm_person_id?: string | null;
 };
 
 export type Lane = {
@@ -163,6 +165,61 @@ export type PipelineStage = {
   stage_kind: 'stage';
   position: number;
   is_default: boolean;
+};
+
+// Карточка (шаг 2, часть B): объект (parent_id пусто) или стадия. Три последних поля вычисляет
+// база (current_reviewer_id, effective_status_id, is_on_board); о невидимой карточке они пустые.
+export type Card = {
+  id: string;
+  project_id: string;
+  lane_id: string;
+  parent_id: string | null;
+  card_type_id: string;
+  pipeline_id: string | null;
+  name: string;
+  cell_id: string | null;
+  assignee_id: string | null;
+  reviewer_id: string | null;
+  status_id: string;
+  is_on_hold: boolean;
+  is_archived: boolean;
+  discord_guild_id: string | null;
+  discord_thread_id: string | null;
+  created_at: string;
+  created_by: string | null;
+  current_reviewer_id: string | null;
+  effective_status_id: string | null;
+  is_on_board: boolean | null;
+};
+
+export type CardMemberKind = 'executor' | 'watcher';
+
+export type CardMember = {
+  card_id: string;
+  person_id: string;
+  kind: CardMemberKind;
+  added_by: string | null;
+  added_at: string;
+};
+
+export type StatusChange = {
+  id: number;
+  card_id: string;
+  from_status_id: string | null;
+  to_status_id: string;
+  actor_person_id: string | null;
+  via: ChangeVia;
+  at: string;
+};
+
+export type OnHoldChange = {
+  id: number;
+  card_id: string;
+  is_on_hold: boolean;
+  reason: string | null;
+  actor_person_id: string | null;
+  via: ChangeVia;
+  at: string;
 };
 
 export type ChangeAction = 'insert' | 'update' | 'delete';

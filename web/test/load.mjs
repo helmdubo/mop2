@@ -24,6 +24,8 @@ async function load(name) {
 export const errors = await load('errors');
 export const labels = await load('labels');
 export const order = await load('order');
+export const cards = await load('cards');
+export const cardRpc = await load('cardRpc');
 export const i18n = await load('i18n');
 export const { en } = await load('en');
 
