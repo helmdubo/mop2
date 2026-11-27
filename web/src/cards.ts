@@ -117,7 +117,7 @@ export function boardRows(
   lanes: readonly Lane[],
   tiles: readonly Card[],
   groups: readonly BoardGroup[],
-  label: (card: Card) => TileLabel,
+  compare: (a: Card, b: Card) => number,
   laneId: string = ANY,
 ): BoardRow[] {
   const columnIds = groups.flatMap((group) => group.statuses.map((status) => status.id));
@@ -128,16 +128,65 @@ export function boardRows(
       const inLane = tiles.filter((card) => card.lane_id === lane.id);
       const cells = new Map<string, Card[]>(columnIds.map((id) => [id, []]));
       for (const card of inLane) cells.get(shownStatusId(card))?.push(card);
-      for (const list of cells.values()) {
-        list.sort((a, b) => {
-          const la = label(a);
-          const lb = label(b);
-          return la.title.localeCompare(lb.title) || la.badge.localeCompare(lb.badge);
-        });
-      }
+      for (const list of cells.values()) list.sort(compare);
       return { lane, cells, count: inLane.length };
     })
     .filter((row) => !row.lane.is_archived || row.count > 0);
+}
+
+// Порядок стадий объекта: как в пайплайне объекта (тот же, что у столбцов дерева); стадии сверх
+// пайплайна (добавленные через Add stage) — после них, по названию.
+export function compareStages(
+  cardsById: Map<string, Card>,
+  pipelineStages: readonly PipelineStage[],
+): (a: Card, b: Card) => number {
+  const rank = (stage: Card): number => {
+    const pipelineId = stage.parent_id ? cardsById.get(stage.parent_id)?.pipeline_id : null;
+    const found = pipelineStages.find(
+      (item) => item.pipeline_id === pipelineId && item.card_type_id === stage.card_type_id,
+    );
+    return found ? found.position : Number.POSITIVE_INFINITY;
+  };
+  return (a, b) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  };
+}
+
+export function sortStages(
+  stages: readonly Card[],
+  cardsById: Map<string, Card>,
+  pipelineStages: readonly PipelineStage[],
+): Card[] {
+  return [...stages].sort(compareStages(cardsById, pipelineStages));
+}
+
+// Порядок плиток в клетке доски: по названию (объекта — у стадии); стадии одного объекта — в
+// порядке его пайплайна; остальное — по плашке.
+export function tileOrder(
+  cardsById: Map<string, Card>,
+  typesById: Map<string, CardType>,
+  pipelineStages: readonly PipelineStage[],
+): (a: Card, b: Card) => number {
+  const stages = compareStages(cardsById, pipelineStages);
+  return (a, b) => {
+    const la = tileLabel(a, cardsById, typesById);
+    const lb = tileLabel(b, cardsById, typesById);
+    const byTitle = la.title.localeCompare(lb.title);
+    if (byTitle !== 0) return byTitle;
+    if (a.parent_id && a.parent_id === b.parent_id) return stages(a, b);
+    return la.badge.localeCompare(lb.badge) || a.id.localeCompare(b.id);
+  };
+}
+
+// Есть ли у объекта стадии не в архиве (тогда его статус выводится из стадий и вручную не
+// ставится). Считается по всем карточкам проекта, которые видит человек, независимо от фильтров
+// и «Show archived». Стадии, которых человек не видит (другая ячейка), сюда не попадают: это
+// знает только база.
+export function objectHasStages(card: Card, cards: readonly Card[]): boolean {
+  return cards.some((item) => item.parent_id === card.id && !item.is_archived);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -231,6 +280,14 @@ function isLeadOf(me: Me, cellId: string | null): boolean {
   return cellId !== null && leadCellIds(me).includes(cellId);
 }
 
+// Состоит ли человек в ячейке художником или лидом (как private.is_member_of_cell()).
+function isMemberOfCell(me: Me, cellId: string | null): boolean {
+  return (
+    cellId !== null &&
+    me.roles.some((role) => (role.role_key === 'artist' || role.role_key === 'cell_lead') && role.cell_id === cellId)
+  );
+}
+
 // Кнопка «New object»: галочка create_cards или лид ячейки (тогда только в своей ячейке).
 export function canCreateCards(me: Me): boolean {
   if (isArtistOnly(me)) return false;
@@ -285,8 +342,9 @@ export type CardContext = {
 // - править, переносить между темами, добавлять стадии — create_cards или лид ячейки карточки;
 // - переносить между ячейками — только distribute_cards (лиду без галочки — нет);
 // - назначать людей — assign_cards или лид ячейки карточки;
-// - статус внутри категории — лид ячейки карточки; взять в работу — ответственный-лид этой ячейки
-//   (художнику кнопок в вебе нет: он работает в Discord);
+// - статус внутри категории — лид ячейки карточки, а до ревью и ответственный; взять в работу —
+//   ответственный (оба — пока он художник или лид её ячейки). Человеку, у которого все роли —
+//   художник, кнопок в вебе нет совсем: он работает в Discord;
 // - «On hold» и архив — hold_cards / archive_cards или лид ячейки карточки;
 // - с карточкой в архиве и со стадией объекта в архиве — только «вернуть» (у самой карточки).
 export function cardRights(me: Me, card: Card, context: CardContext): CardRights {
@@ -298,18 +356,19 @@ export function cardRights(me: Me, card: Card, context: CardContext): CardRights
   }
   const edit = can(me, 'create_cards') || lead;
   const mayHold = can(me, 'hold_cards') || lead;
+  // Как private.works_on_card(): ответственный, пока у него действует роль художника или лида
+  // в ячейке карточки (вторая роль — PM, Team Lead — этого не меняет).
+  const worksOn = card.assignee_id === me.person.id && isMemberOfCell(me, card.cell_id);
+  const earlyCategory = context.category === 'queue' || context.category === 'work';
   return {
     edit,
     addStage: edit && !card.parent_id && context.kind === 'object',
     distribute: can(me, 'distribute_cards'),
     assign: can(me, 'assign_cards') || lead,
-    setStatus: lead && !context.hasStages,
-    take:
-      lead &&
-      card.assignee_id === me.person.id &&
-      context.category === 'queue' &&
-      !card.is_on_hold &&
-      !context.hasStages,
+    // Как card_set_status: лид ячейки — в любой категории, ответственный — до ревью.
+    setStatus: (lead || (worksOn && earlyCategory)) && !context.hasStages,
+    // Как card_take: ответственный, карточка в очереди, не «On hold», не оболочка со стадиями.
+    take: worksOn && context.category === 'queue' && !card.is_on_hold && !context.hasStages,
     hold: mayHold && !card.is_on_hold,
     release: mayHold && card.is_on_hold,
     archive: mayArchive,
@@ -362,6 +421,38 @@ export function memberCandidates(
 
 export function pmCandidates(persons: readonly Person[], assignments: readonly RoleAssignment[]) {
   return activePeople(persons, assignments, (a) => a.role_key === 'pm');
+}
+
+export type PersonOption = { id: string; name: string; outside: boolean };
+
+// Варианты выбора человека. Если стоящего сейчас человека среди подходящих нет (ушёл из ячейки,
+// роль закончилась), он остаётся отдельным вариантом с пометкой outside: список показывает правду,
+// а выбор «никого» уходит в базу пустым значением.
+export function personOptions(
+  candidates: readonly Person[],
+  currentId: string | null,
+  persons: readonly Person[],
+): PersonOption[] {
+  const options = candidates.map((person) => ({ id: person.id, name: person.display_name, outside: false }));
+  if (currentId && !candidates.some((person) => person.id === currentId)) {
+    const name = persons.find((person) => person.id === currentId)?.display_name ?? '';
+    options.unshift({ id: currentId, name, outside: true });
+  }
+  return options;
+}
+
+// Читает все строки постранично (API отдаёт не больше 1000 за раз): страницы по pageSize, пока
+// не придёт неполная. Порядок строк задаёт запрос; страницы склеиваются по порядку.
+export async function readAllPages<T>(
+  readPage: (from: number, to: number) => Promise<T[]>,
+  pageSize = 1000,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const page = await readPage(from, from + pageSize - 1);
+    all.push(...page);
+    if (page.length < pageSize) return all;
+  }
 }
 
 // Люди, которые стоят ответственными на карточках проекта (для фильтра).

@@ -236,7 +236,7 @@ export const en = {
   'work.stages': 'Stages',
   'work.chooseType': 'Choose a card type',
   'work.newObjectHint':
-    'Default stages of the pipeline are checked. The Discord thread of a new object is created by the bot shortly after.',
+    'Default stages of the pipeline are checked. The Discord thread of a new object appears once the MOP bot is running; until then the card shows “Not created yet”.',
 
   // Card panel
   'card.name': 'Name',
@@ -283,6 +283,8 @@ export const en = {
   'card.assigneeNeedsCell': 'Put the card in a cell first: the responsible person is from its cell.',
   'card.setReviewer': 'Reviewer',
   'card.reviewerDefaultOption': 'Default: the cell lead',
+  'card.notInCell': '{name} · not in the cell',
+  'card.notCellLead': '{name} · no longer a Cell Lead',
   'card.members': 'Executors and watchers',
   'card.membersEmpty': 'None.',
   'card.removeMember': 'Remove',

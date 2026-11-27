@@ -2,6 +2,7 @@
 // видимые), менять — только функциями базы: прав на запись в card и её историю нет ни у кого.
 // Каждая функция сама проверяет, кто её вызывает; её отказ приходит ошибкой с кодом.
 import type { PostgrestError } from '@supabase/supabase-js';
+import { readAllPages } from './cards';
 import { CARD_RPC, CARD_SELECT, type CardRpcArgs, type CardRpcName } from './cardRpc';
 import { MopError, databaseErrorText } from './errors';
 import { supabase } from './supabase';
@@ -30,8 +31,20 @@ async function call<N extends CardRpcName>(name: N, args: CardRpcArgs<N>): Promi
 // Чтение
 // ---------------------------------------------------------------------------------------------
 
+// Все видимые карточки проекта. API отдаёт не больше 1000 строк за запрос, поэтому читаем
+// страницами в стабильном порядке (название, затем id), пока не придёт неполная страница.
 export function listProjectCards(projectId: string): Promise<Card[]> {
-  return rows<Card>(supabase.from('card').select(CARD_SELECT).eq('project_id', projectId).order('name'));
+  return readAllPages((from, to) =>
+    rows<Card>(
+      supabase
+        .from('card')
+        .select(CARD_SELECT)
+        .eq('project_id', projectId)
+        .order('name')
+        .order('id')
+        .range(from, to),
+    ),
+  );
 }
 
 export function listCardMembers(cardId: string): Promise<CardMember[]> {

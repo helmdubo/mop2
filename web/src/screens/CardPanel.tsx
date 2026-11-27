@@ -1,7 +1,7 @@
 // Панель карточки справа: путь, поля, участники, тред, история и (ниже) действия.
 // Кнопки действий показывает CardActions по ответу cardRights(); решает всё равно база.
 import { useCallback } from 'react';
-import { cardHistory, cardRights, getsThread, holdReason, shownStatusId, threadUrl, type HistoryItem } from '../cards';
+import { cardHistory, cardRights, objectHasStages, sortStages, getsThread, holdReason, shownStatusId, threadUrl, type HistoryItem } from '../cards';
 import { listCardMembers, listOnHoldChanges, listStatusChanges } from '../cardsApi';
 import { useLoad } from '../hooks';
 import { t } from '../i18n';
@@ -43,8 +43,12 @@ export function CardPanel({
 
   const parent = card.parent_id ? (cardsById.get(card.parent_id) ?? null) : null;
   const kind = data.cardTypes.find((type) => type.id === card.card_type_id)?.kind ?? null;
-  const stages = cards.filter((item) => item.parent_id === card.id).sort((a, b) => a.name.localeCompare(b.name));
-  const hasStages = stages.some((stage) => !stage.is_archived);
+  const stages = sortStages(
+    cards.filter((item) => item.parent_id === card.id),
+    cardsById,
+    data.pipelineStages,
+  );
+  const hasStages = objectHasStages(card, cards);
   const ownStatus = data.statuses.find((status) => status.id === card.status_id);
   const shown = data.statuses.find((status) => status.id === shownStatusId(card));
   const rights = cardRights(me, card, { parent, kind, category: ownStatus?.category ?? null, hasStages });
@@ -161,19 +165,6 @@ export function CardPanel({
         <ErrorText error={details.error} />
 
         <CardActions
-          // Поля форм берутся из карточки один раз: после принятого действия формы собираются
-          // заново из свежей карточки, а отказ базы остаётся на экране (карточка не изменилась).
-          key={[
-            card.name,
-            card.lane_id,
-            card.cell_id,
-            card.assignee_id,
-            card.reviewer_id,
-            card.status_id,
-            card.is_on_hold,
-            card.is_archived,
-            members.length,
-          ].join('|')}
           card={card}
           data={data}
           rights={rights}

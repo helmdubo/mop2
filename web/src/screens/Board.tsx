@@ -1,6 +1,6 @@
 // Доска: столбцы — статусы по категориям, строки — темы проекта, плитка — карточка.
 // Только для просмотра: перетаскивания нет, щелчок открывает панель карточки.
-import { boardGroups, boardRows, boardTiles, indexById, tileLabel, type WorkFilters } from '../cards';
+import { boardGroups, boardRows, boardTiles, indexById, tileLabel, tileOrder, type WorkFilters } from '../cards';
 import { t, tPlural } from '../i18n';
 import { statusCategoryLabel } from '../labels';
 import type { Card, Lane } from '../types';
@@ -25,7 +25,7 @@ export function BoardView({
   const label = (card: Card) => tileLabel(card, cardsById, typesById);
   const tiles = boardTiles(cards, filters);
   const groups = boardGroups(data.statuses, tiles);
-  const rows = boardRows(lanes, tiles, groups, label, filters.laneId);
+  const rows = boardRows(lanes, tiles, groups, tileOrder(cardsById, typesById, data.pipelineStages), filters.laneId);
   const columns = groups.flatMap((group) => group.statuses);
   const template = { gridTemplateColumns: `repeat(${columns.length}, minmax(176px, 1fr))` };
   const countIn = (statusId: string) => rows.reduce((sum, row) => sum + (row.cells.get(statusId)?.length ?? 0), 0);

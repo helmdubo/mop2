@@ -21,6 +21,7 @@ const {
   isArtistOnly,
   laneTable,
   memberCandidates,
+  tileOrder,
   pickProject,
   pmCandidates,
   reviewerCandidates,
@@ -99,6 +100,7 @@ const CARDS = [
 ];
 
 const ids = (list) => list.map((item) => item.id);
+const order = (list) => tileOrder(indexById(list), indexById(TYPES), PIPELINE_STAGES);
 const label = (list) => {
   const byId = indexById(list);
   const types = indexById(TYPES);
@@ -162,7 +164,7 @@ describe('board columns and rows', () => {
     const watcherView = [card('Warehouse', { status_id: 'New', effective_status_id: 'In Progress' })];
     const tiles = boardTiles(watcherView, NO_FILTERS);
     const groups = boardGroups(STATUSES, tiles);
-    const [plant] = boardRows([lane('Plant', 10)], tiles, groups, label(watcherView));
+    const [plant] = boardRows([lane('Plant', 10)], tiles, groups, order(watcherView));
     assert.deepEqual(ids(plant.cells.get('In Progress')), ['Warehouse']);
     assert.deepEqual(plant.cells.get('New'), []);
   });
@@ -170,13 +172,13 @@ describe('board columns and rows', () => {
   test('rows are lanes by position; an archived lane only when it has tiles; a lane filter keeps one row', () => {
     const tiles = boardTiles(CARDS, NO_FILTERS);
     const groups = boardGroups(STATUSES, tiles);
-    const rows = boardRows(LANES, tiles, groups, label(CARDS));
+    const rows = boardRows(LANES, tiles, groups, order(CARDS));
     assert.deepEqual(rows.map((row) => [row.lane.id, row.count]), [['Plant', 3], ['Port', 1]]);
     assert.deepEqual(ids(rows[0].cells.get('Ready')), ['Crane']);
     assert.deepEqual(ids(rows[0].cells.get('Done')), ['W-ref']);
     const oldTiles = [card('x', { lane_id: 'Old lane' })];
-    assert.deepEqual(boardRows(LANES, oldTiles, groups, label(oldTiles)).map((row) => row.lane.id), ['Plant', 'Port', 'Old lane']);
-    assert.deepEqual(boardRows(LANES, tiles, groups, label(CARDS), 'Port').map((row) => row.lane.id), ['Port']);
+    assert.deepEqual(boardRows(LANES, oldTiles, groups, order(oldTiles)).map((row) => row.lane.id), ['Plant', 'Port', 'Old lane']);
+    assert.deepEqual(boardRows(LANES, tiles, groups, order(CARDS), 'Port').map((row) => row.lane.id), ['Port']);
   });
 });
 

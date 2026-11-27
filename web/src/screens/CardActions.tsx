@@ -1,7 +1,14 @@
 // Действия на панели карточки. Каждое показано только тому, кому его даёт база (cardRights), и
 // каждое — вызов функции базы; её отказ показывается рядом с кнопкой как есть.
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { assigneeCandidates, memberCandidates, reviewerCandidates, type CardRights } from '../cards';
+import {
+  assigneeCandidates,
+  memberCandidates,
+  personOptions,
+  reviewerCandidates,
+  type CardRights,
+  type PersonOption,
+} from '../cards';
 import {
   addCardMember,
   addStage,
@@ -38,13 +45,18 @@ export function CardActions({ card, data, rights, members, ownStatus, onChanged 
   return (
     <section className="card-section card-actions">
       <h3 className="cap">{t('card.actions')}</h3>
+      {/* Каждая форма берёт значения из карточки один раз. key — поля карточки, которые она
+          показывает: после принятого действия заново собирается только форма, чьё поле поменялось,
+          а набранное в соседних строках остаётся. */}
       {rights.take && <TakeAction card={card} onChanged={onChanged} />}
-      {rights.setStatus && ownStatus && <StatusAction card={card} data={data} status={ownStatus} onChanged={onChanged} />}
-      {rights.edit && <EditAction card={card} data={data} onChanged={onChanged} />}
+      {rights.setStatus && ownStatus && (
+        <StatusAction key={card.status_id} card={card} data={data} status={ownStatus} onChanged={onChanged} />
+      )}
+      {rights.edit && <EditAction key={`${card.name}|${card.lane_id}`} card={card} data={data} onChanged={onChanged} />}
       {rights.addStage && <AddStageAction card={card} data={data} onChanged={onChanged} />}
-      {rights.distribute && <CellAction card={card} data={data} onChanged={onChanged} />}
+      {rights.distribute && <CellAction key={card.cell_id ?? ''} card={card} data={data} onChanged={onChanged} />}
       {rights.assign && <PeopleActions card={card} data={data} members={members} onChanged={onChanged} />}
-      {(rights.hold || rights.release) && <HoldAction card={card} onChanged={onChanged} />}
+      {(rights.hold || rights.release) && <HoldAction key={String(card.is_on_hold)} card={card} onChanged={onChanged} />}
       {(rights.archive || rights.restore) && <ArchiveAction card={card} onChanged={onChanged} />}
     </section>
   );
@@ -218,16 +230,82 @@ function PeopleActions({
   members: CardMember[];
   onChanged: () => void;
 }) {
-  const assign = useCardAction(onChanged);
-  const review = useCardAction(onChanged);
+  return (
+    <>
+      <AssigneeAction key={`${card.assignee_id ?? ''}|${card.cell_id ?? ''}`} card={card} data={data} onChanged={onChanged} />
+      <ReviewerAction key={card.reviewer_id ?? ''} card={card} data={data} onChanged={onChanged} />
+      <MembersAction card={card} data={data} members={members} onChanged={onChanged} />
+    </>
+  );
+}
+
+// Варианты списка; стоящий сейчас человек, которого среди подходящих нет, — с пометкой.
+function PersonChoices({ options, outsideKey }: { options: PersonOption[]; outsideKey: 'card.notInCell' | 'card.notCellLead' }) {
+  return (
+    <>
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.outside ? t(outsideKey, { name: option.name }) : option.name}
+        </option>
+      ))}
+    </>
+  );
+}
+
+function AssigneeAction({ card, data, onChanged }: { card: Card; data: WorkData; onChanged: () => void }) {
+  const action = useCardAction(onChanged);
+  const [assigneeId, setAssigneeId] = useState(card.assignee_id ?? '');
+  const options = personOptions(assigneeCandidates(data.persons, data.assignments, card.cell_id), card.assignee_id, data.persons);
+  return (
+    <ActionForm
+      label={t('card.setAssignee')}
+      action={action}
+      submit={t('common.save')}
+      onSubmit={() => setCardAssignee(card.id, assigneeId || null)}
+    >
+      <select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)} aria-label={t('card.setAssignee')}>
+        <option value="">{t('work.notAssigned')}</option>
+        <PersonChoices options={options} outsideKey="card.notInCell" />
+      </select>
+      {!card.cell_id && <span className="hint">{t('card.assigneeNeedsCell')}</span>}
+    </ActionForm>
+  );
+}
+
+function ReviewerAction({ card, data, onChanged }: { card: Card; data: WorkData; onChanged: () => void }) {
+  const action = useCardAction(onChanged);
+  const [reviewerId, setReviewerId] = useState(card.reviewer_id ?? '');
+  const options = personOptions(reviewerCandidates(data.persons, data.assignments), card.reviewer_id, data.persons);
+  return (
+    <ActionForm
+      label={t('card.setReviewer')}
+      action={action}
+      submit={t('common.save')}
+      onSubmit={() => setCardReviewer(card.id, reviewerId || null)}
+    >
+      <select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)} aria-label={t('card.setReviewer')}>
+        <option value="">{t('card.reviewerDefaultOption')}</option>
+        <PersonChoices options={options} outsideKey="card.notCellLead" />
+      </select>
+    </ActionForm>
+  );
+}
+
+function MembersAction({
+  card,
+  data,
+  members,
+  onChanged,
+}: {
+  card: Card;
+  data: WorkData;
+  members: CardMember[];
+  onChanged: () => void;
+}) {
   const add = useCardAction(onChanged);
   const remove = useCardAction(onChanged);
-  const [assigneeId, setAssigneeId] = useState(card.assignee_id ?? '');
-  const [reviewerId, setReviewerId] = useState(card.reviewer_id ?? '');
   const [memberId, setMemberId] = useState('');
   const [kind, setKind] = useState<CardMemberKind>('executor');
-  const assignees = assigneeCandidates(data.persons, data.assignments, card.cell_id);
-  const reviewers = reviewerCandidates(data.persons, data.assignments);
   const memberIds = new Set(members.map((member) => member.person_id));
   const candidates = memberCandidates(data.persons, data.assignments, kind).filter(
     (person) => person.id !== card.assignee_id && !memberIds.has(person.id),
@@ -235,39 +313,6 @@ function PeopleActions({
 
   return (
     <>
-      <ActionForm
-        label={t('card.setAssignee')}
-        action={assign}
-        submit={t('common.save')}
-        onSubmit={() => setCardAssignee(card.id, assigneeId || null)}
-      >
-        <select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)} aria-label={t('card.setAssignee')}>
-          <option value="">{t('work.notAssigned')}</option>
-          {assignees.map((person) => (
-            <option key={person.id} value={person.id}>
-              {person.display_name}
-            </option>
-          ))}
-        </select>
-        {!card.cell_id && <span className="hint">{t('card.assigneeNeedsCell')}</span>}
-      </ActionForm>
-
-      <ActionForm
-        label={t('card.setReviewer')}
-        action={review}
-        submit={t('common.save')}
-        onSubmit={() => setCardReviewer(card.id, reviewerId || null)}
-      >
-        <select value={reviewerId} onChange={(event) => setReviewerId(event.target.value)} aria-label={t('card.setReviewer')}>
-          <option value="">{t('card.reviewerDefaultOption')}</option>
-          {reviewers.map((person) => (
-            <option key={person.id} value={person.id}>
-              {person.display_name}
-            </option>
-          ))}
-        </select>
-      </ActionForm>
-
       <div className="action-row">
         <span className="field-label">{t('card.members')}</span>
         {members.length === 0 ? (
