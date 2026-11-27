@@ -83,14 +83,23 @@ select is(
   '{"role_key": "cell_lead", "permission_key": "manage_projects"}'::jsonb,
   'переключение галочки прав записано в журнал');
 
--- Лид ячейки через бота заводит проект (право включено Founder выше).
-select t.login('a1000000-0000-4000-8000-000000000009', '200000000000000003');
+-- Лид ячейки через бота убирает в архив карточку своей ячейки. (Проект через бота с шага 2 не
+-- завести даже с включённой галочкой: это действие только для веба, permission.via_bot.)
 insert into public.project (id, name, kind) values ('e1000000-0000-4000-8000-000000000001', 'Журнал Проект', 'internal');
+insert into public.lane (id, project_id, name)
+  values ('e1000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000001', 'Журнал Тема');
+insert into public.card (id, project_id, lane_id, card_type_id, name, cell_id, status_id)
+select 'f1000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000001',
+  'e1000000-0000-4000-8000-000000000002', ct.id, 'Журнал карточка', 'c1000000-0000-4000-8000-000000000001', s.id
+from public.card_type ct, public.status s
+where ct.name = 'Task' and s.name = 'New';
+select t.login('a1000000-0000-4000-8000-000000000009', '200000000000000003');
+select public.card_archive('f1000000-0000-4000-8000-000000000001');
 reset role;
 
 select is(
   (select array[via, actor_person_id::text] from public.change_log
-   where table_name = 'project' and row_key ->> 'id' = 'e1000000-0000-4000-8000-000000000001'),
+   where table_name = 'card' and row_key ->> 'id' = 'f1000000-0000-4000-8000-000000000001' and action = 'update'),
   array['bot', 'b1000000-0000-4000-8000-000000000003'],
   'действие через бота записано как бот от имени человека');
 
