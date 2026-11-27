@@ -65,6 +65,11 @@ jobs:
             exit 1
           fi
 
+      # seed.sql загружается в mop-test заново после каждого слияния, а Founder между загрузками
+      # меняет тестовых людей на сайте. Проверяем, что повторная загрузка это переживает.
+      - name: Повторная загрузка seed.sql после правок на сайте
+        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -X -q -v ON_ERROR_STOP=1 -f tools/seed/seed-rerun.check.sql
+
       - name: Остановить локальную базу
         if: always()
         run: npx supabase stop --no-backup

@@ -3,6 +3,9 @@
 --
 -- Файл можно запускать повторно: он только добавляет недостающие строки. Строки, которые уже
 -- есть, не меняет: правки, сделанные при приёмке (закрытые роли, новые имена), остаются как есть.
+-- Роли получает только человек, у которого их ещё нет совсем: после первой загрузки роли тестовых
+-- людей ведёт Founder на сайте, и файл не возвращает роль, которую он удалил.
+-- Это проверяет tools/seed/seed-rerun.check.sql (шаг в задаче «Тесты базы» на GitHub).
 -- В mop-test его загружает задача GitHub «Тестовые данные mop-test» (.github/workflows/seed-test.yml)
 -- после того, как интеграция Supabase применила миграции. Справочники (статусы, типы карточек,
 -- пайплайны) приходят миграциями, здесь их нет.
@@ -52,10 +55,14 @@ insert into public.person_contact (person_id, email, discord_user_id) values
   ('10000000-0000-4000-8000-000000000010', null,                   null)
 on conflict (person_id) do nothing;
 
--- Роли с датами
-insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from, valid_to, note) values
-  ('30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'founder',   null,
-    '2026-01-01', null, null),
+-- Роли с датами. Только для людей, у которых ролей ещё нет: Founder на сайте может удалить роль,
+-- которая ещё не началась, и назначить другую, а возвращённая строка нарушила бы правило
+-- «человек в каждый момент состоит не больше чем в одной ячейке».
+insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from, valid_to, note)
+select v.id, v.person_id, v.role_key, v.cell_id, v.valid_from, v.valid_to, v.note
+from (values
+  ('30000000-0000-4000-8000-000000000001'::uuid, '10000000-0000-4000-8000-000000000001'::uuid, 'founder', null::uuid,
+    '2026-01-01'::date, null::date, null::text),
   ('30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', 'pm',        null,
     '2026-01-01', null, null),
   ('30000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', 'team_lead', null,
@@ -76,7 +83,9 @@ insert into public.role_assignment (id, person_id, role_key, cell_id, valid_from
   -- Бывший сотрудник: роль закончилась.
   ('30000000-0000-4000-8000-000000000010', '10000000-0000-4000-8000-000000000010', 'artist',
     '20000000-0000-4000-8000-000000000002', '2026-01-01', '2026-06-30', 'Ушла из студии')
-on conflict (id) do nothing;
+) as v (id, person_id, role_key, cell_id, valid_from, valid_to, note)
+where not exists (select 1 from public.role_assignment ra where ra.person_id = v.person_id)
+on conflict do nothing;
 
 -- Проекты и темы
 insert into public.project (id, name, kind) values
