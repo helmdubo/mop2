@@ -57,7 +57,7 @@ import {
 import { clip } from '../probe/suggest.js';
 import { formatDuration, splitMinutes } from '../probe/time.js';
 import type { ZoneCache } from '../probe/zones.js';
-import { dayChoices, entryChoices, type Choice } from './choices.js';
+import { dayChoices, entryChoices, type Choice } from '../probe/choices.js';
 import { COMMAND, ENTRY_ACTION, FIELD, MODAL, entryCustomId, parseEntryCustomId } from './definitions.js';
 import { inertText } from './inert.js';
 import { placeOf } from './place.js';
@@ -333,7 +333,10 @@ async function logedit(interaction: ChatInputCommandInteraction, ctx: Context) {
   if (ctx.entries.list(interaction.user.id).every((e) => e.voided)) {
     return sayPrivately(interaction, t('logedit.nothing', { probe: t('common.probeKept') }));
   }
-  const found = ownEntry(interaction, ctx, interaction.options.getString('entry', true));
+  const entryId = interaction.options.getString('entry', true);
+  // Вписанный текст, а не выбранная подсказка, — тоже «не найдено»: чужая запись не отличается.
+  if (!ctx.entries.get(interaction.user.id, entryId)) return sayPrivately(interaction, t('logedit.pickFromList'));
+  const found = ownEntry(interaction, ctx, entryId);
   if (!found.ok) return sayPrivately(interaction, found.text);
   // Форма открывается первым ответом, без вопроса в MOP: после отложенного ответа её не открыть.
   return interaction.showModal(entryModal(found.entry));

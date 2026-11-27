@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Entry } from '../probe/entries.js';
+import type { Entry } from './entries.js';
 import { DAYS_SUGGESTED, dayChoices, dayName, entryChoices, entryLabel } from './choices.js';
 
 const TODAY = '2026-11-27';

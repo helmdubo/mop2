@@ -1,12 +1,12 @@
-// Подсказки для /logwork (день работы) и /logedit (своя запись): как они называются и как
-// сужаются по вписанному. Только для проб: в части C подсказки отдаёт база. Правила дня и записей —
-// в src/probe/, здесь только подписи из словаря.
+// ТОЛЬКО ДЛЯ ПРОБЫ (шаг 2, часть A). Подсказки для /logwork (день работы) и /logedit (своя
+// запись): какие варианты предлагаются, в каком порядке, как называются и как сужаются по
+// вписанному. Подписи — из словаря. В части C подсказки отдаёт база, а этот файл удаляется.
 
 import { dateLocale, t } from '../i18n/index.js';
-import { addDays, parseWorkDate, recentDays } from '../probe/date.js';
-import type { Entry } from '../probe/entries.js';
-import { CHOICE, clip, matchesTyped } from '../probe/suggest.js';
-import { splitMinutes } from '../probe/time.js';
+import { addDays, parseWorkDate, recentDays } from './date.js';
+import type { Entry } from './entries.js';
+import { CHOICE, clip, matchesTyped } from './suggest.js';
+import { splitMinutes } from './time.js';
 
 export type Choice = { name: string; value: string };
 
@@ -21,8 +21,11 @@ const dayFormat = new Intl.DateTimeFormat(dateLocale, {
 });
 
 // «Fri 27 Nov» для 2026-11-27. День календаря, а не момент времени: часовой пояс здесь не нужен.
+// Порядок и разделители задаются здесь, а не данными Intl, которые разнятся между версиями Node.
 export function dayName(iso: string): string {
-  return dayFormat.format(new Date(`${iso}T00:00:00Z`));
+  const parts = dayFormat.formatToParts(new Date(`${iso}T00:00:00Z`));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('weekday')} ${part('day')} ${part('month')}`;
 }
 
 export function dayLabel(iso: string, today: string): string {

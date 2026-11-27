@@ -73,7 +73,8 @@ export const en = {
   'cmd.logedit.description': 'Probe: pick one of your entries and edit it. Saves nothing in MOP',
   'cmd.logedit.entry': 'Your entry: pick from the list',
   'logedit.choice': '{day} · {duration} · {comment}',
-  'logedit.nothing': 'You have no entries to edit yet. Make one with /logwork first.\n{probe}',
+  'logedit.pickFromList': 'Pick one of your entries from the list that opens in the entry field. Only your own entries are there.',
+  'logedit.nothing':'You have no entries to edit yet. Make one with /logwork first.\n{probe}',
 
   // /remaining
   'cmd.remaining.description': 'Probe: form to update hours left. Saves nothing',

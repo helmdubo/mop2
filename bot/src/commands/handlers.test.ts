@@ -434,7 +434,8 @@ test('only the person who made an entry can open, edit or void it, even with its
     const { interaction, rec } = fakeInteraction(run);
     const { mop, calls } = fakeMop();
     await handleInteraction(interaction, ctxWith(mop, undefined, mem));
-    assert.equal(lastContent(rec), t('entry.notYours'), what);
+    const expected = run.kind === 'chat' ? t('logedit.pickFromList') : t('entry.notYours');
+    assert.equal(lastContent(rec), expected, what);
     assert.equal(rec.events.some((e) => e.method === 'showModal'), false, `${what}: a form was opened`);
     assert.equal(rec.accessed.has('fields'), false, `${what}: the form was read`);
     assert.deepEqual(calls.ids, [], `${what}: MOP was called`);
@@ -889,7 +890,7 @@ test('/logedit suggests own entries newest first and opens the same form', async
   assert.deepEqual(opened.calls.ids, []);
 
   const unknown = await run({ kind: 'chat', place: 'text', commandName: COMMAND.logedit, strings: { entry: 'typed text' } }, mem);
-  assert.equal(lastContent(unknown.rec), t('entry.notYours'));
+  assert.equal(lastContent(unknown.rec), t('logedit.pickFromList'));
 });
 
 test('/logedit with no entries says there is nothing to edit yet', async () => {
