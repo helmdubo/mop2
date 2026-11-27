@@ -52,12 +52,12 @@ test('values are trimmed and overrides are taken', () => {
   const config = loadBotConfig({
     ...valid,
     DISCORD_GUILD_ID: ' 100000000000000001 ',
-    SUPABASE_URL: 'https://example.test',
+    SUPABASE_URL: ` ${TEST_SUPABASE_URL} `,
     SUPABASE_ANON_KEY: 'sb_publishable_fake',
     MOP_BOT_EMAIL: 'other-bot@mop.example',
   });
   assert.equal(config.discord.guildId, '100000000000000001');
-  assert.equal(config.mop.supabaseUrl, 'https://example.test');
+  assert.equal(config.mop.supabaseUrl, TEST_SUPABASE_URL);
   assert.equal(config.mop.publishableKey, 'sb_publishable_fake');
   assert.equal(config.mop.botEmail, 'other-bot@mop.example');
 });
@@ -88,11 +88,22 @@ test('a secret Supabase key is refused', () => {
   assert.equal(isSecretSupabaseKey(TEST_PUBLISHABLE_KEY), false);
 });
 
-test('a non-https Supabase address is refused without echoing it', () => {
-  const address = 'http://fake-DO-NOT-PRINT.example.test';
-  const error = problemsOf(() => loadBotConfig({ ...valid, SUPABASE_URL: address }));
-  assert.match(error.message, /SUPABASE_URL must be an https/);
-  assert.ok(!error.message.includes(address));
+test('only the test project address is accepted, and others are not echoed', () => {
+  const others = [
+    'http://fake-DO-NOT-PRINT.example.test',
+    'https://fake-DO-NOT-PRINT.supabase.co',
+    'http://bndgsvllvpelswvdrrma.supabase.co',
+    `${TEST_SUPABASE_URL}/`,
+    `${TEST_SUPABASE_URL}.fake-DO-NOT-PRINT.example.test`,
+    'https://BNDGSVLLVPELSWVDRRMA.supabase.co',
+    'not a url DO-NOT-PRINT',
+  ];
+  for (const address of others) {
+    const error = problemsOf(() => loadBotConfig({ ...valid, SUPABASE_URL: address }));
+    assert.match(error.message, /SUPABASE_URL must be empty or the address of the test project/);
+    assert.ok(!error.message.includes(address), `${address} was echoed`);
+    assert.ok(!error.message.includes('DO-NOT-PRINT'));
+  }
 });
 
 test('error text never contains secret values', () => {

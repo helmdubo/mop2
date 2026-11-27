@@ -69,14 +69,6 @@ export function isSecretSupabaseKey(key: string): boolean {
   }
 }
 
-function isHttpsUrl(text: string): boolean {
-  try {
-    return new URL(text).protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
 function discordToken(env: Env, problems: string[]): string {
   return required(env, 'DISCORD_BOT_TOKEN', problems);
 }
@@ -95,8 +87,13 @@ export function loadBotConfig(env: Env): BotConfig {
   const guildId = snowflake(env, 'DISCORD_GUILD_ID', problems);
   const categoryId = snowflake(env, 'DISCORD_CATEGORY_ID', problems);
 
-  const supabaseUrl = read(env, 'SUPABASE_URL') ?? TEST_SUPABASE_URL;
-  if (!isHttpsUrl(supabaseUrl)) problems.push('SUPABASE_URL must be an https:// address.');
+  // До пилота бот говорит только с тестовой базой: другой адрес — ошибка, иначе одна неверная
+  // строка .env отправила бы пароль бота в чужой проект. Дальше идёт сама константа.
+  const givenUrl = read(env, 'SUPABASE_URL');
+  if (givenUrl !== undefined && givenUrl !== TEST_SUPABASE_URL) {
+    problems.push('SUPABASE_URL must be empty or the address of the test project mop-test.');
+  }
+  const supabaseUrl = TEST_SUPABASE_URL;
 
   const publishableKey = read(env, 'SUPABASE_ANON_KEY') ?? TEST_PUBLISHABLE_KEY;
   if (isSecretSupabaseKey(publishableKey)) {

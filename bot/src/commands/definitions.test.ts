@@ -3,19 +3,36 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ApplicationCommandType, ComponentType } from 'discord.js';
-import { COMMAND, FIELD, MARK_SHOWING, MODAL, commandDefinitions } from './definitions.js';
+import { ApplicationCommandOptionType, ApplicationCommandType, ComponentType } from 'discord.js';
+import { COMMAND, FIELD, MODAL, commandDefinitions } from './definitions.js';
 import { estimateModal, remainingModal } from './handlers.js';
 
-test('six commands are defined, all for servers only', () => {
+test('six slash commands are defined, all for servers only', () => {
   const commands = commandDefinitions();
   assert.deepEqual(
     commands.map((c) => c.name),
-    [COMMAND.whoami, COMMAND.logwork, COMMAND.remaining, COMMAND.estimate, COMMAND.mentionTest, MARK_SHOWING],
+    [COMMAND.whoami, COMMAND.logwork, COMMAND.remaining, COMMAND.estimate, COMMAND.showing, COMMAND.mentionTest],
   );
-  const menu = commands.at(-1);
-  assert.equal(menu?.type, ApplicationCommandType.Message);
   for (const command of commands) assert.deepEqual(command.contexts, [0]);
+});
+
+test('there are no message or user menu actions: every command is a slash command', () => {
+  // Действие над сообщением любой участник может навести на любое сообщение сервера.
+  for (const command of commandDefinitions()) {
+    assert.equal(command.type ?? ApplicationCommandType.ChatInput, ApplicationCommandType.ChatInput, command.name);
+  }
+});
+
+test('/showing takes a required image attachment and an optional note', () => {
+  const showing = commandDefinitions().find((c) => c.name === COMMAND.showing);
+  const options = (showing && 'options' in showing ? showing.options : []) ?? [];
+  assert.deepEqual(
+    options.map((o) => [o.name, o.type, o.required ?? false]),
+    [
+      ['image', ApplicationCommandOptionType.Attachment, true],
+      ['note', ApplicationCommandOptionType.String, false],
+    ],
+  );
 });
 
 test('/logwork has time and comment required and date optional', () => {

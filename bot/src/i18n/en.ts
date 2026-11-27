@@ -63,14 +63,17 @@ export const en = {
   'estimate.complexity.complex': 'Complex',
   'estimate.result': 'Hours as typed: {hours}\nComplexity: {complexity}\n{probe}',
 
-  // Mark as showing
-  'cmd.markShowing.name': 'Mark as showing',
-  'markShowing.noImage': 'This message has no image attachment.',
-  'markShowing.image.one': 'This message has {count} image.',
-  'markShowing.image.other': 'This message has {count} images.',
-  'markShowing.linkValidUntil': 'Link to image {index} is valid until {until} ({left} from now).',
-  'markShowing.linkNoExpiry': 'Link to image {index} carries no expiry mark.',
-  'markShowing.left': '{h} h {m} min',
+  // /showing
+  'cmd.showing.description': 'Probe: mark a showing with an image. The bot posts its own copy here',
+  'cmd.showing.image': 'Screenshot: PNG, JPEG, GIF or WebP, up to {mb} MB',
+  'cmd.showing.note': 'Short note shown under the image',
+  'showing.caption': 'Showing (probe, nothing saved).',
+  'showing.captionWithNote': 'Showing (probe, nothing saved): {note}',
+  'showing.notImage': 'Only an image can be a showing: PNG, JPEG, GIF or WebP.',
+  'showing.tooLarge': 'The image is too large. The limit is {mb} MB.',
+  'showing.cannotPost': 'The bot cannot post in this channel.',
+  'showing.linkValidUntil': 'Posted. The link to the bot copy is valid until {until} ({h} h {m} min from now).',
+  'showing.linkNoExpiry': 'Posted. The link to the bot copy carries no expiry mark.',
 
   // /mention-test
   'cmd.mentionTest.description': 'Probe: the bot posts a message here that mentions you',

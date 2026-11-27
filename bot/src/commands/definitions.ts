@@ -1,24 +1,22 @@
 // Описания команд для регистрации на одном сервере (src/register.ts).
+//
+// Только команды с косой чертой. Действий над сообщением (правая кнопка → Apps) нет и быть не
+// должно: такое действие любой участник может навести на любое сообщение сервера, и Discord
+// передаст боту текст, автора и вложения этого сообщения ещё до проверки категории.
 
-import {
-  ApplicationCommandType,
-  ContextMenuCommandBuilder,
-  InteractionContextType,
-  SlashCommandBuilder,
-  type RESTPostAPIApplicationCommandsJSONBody,
-} from 'discord.js';
+import { InteractionContextType, SlashCommandBuilder, type RESTPostAPIApplicationCommandsJSONBody } from 'discord.js';
 import { t } from '../i18n/index.js';
+import { LIMITS } from '../probe/forms.js';
+import { SHOWING_MAX_BYTES } from '../probe/showing.js';
 
 export const COMMAND = {
   whoami: 'whoami',
   logwork: 'logwork',
   remaining: 'remaining',
   estimate: 'estimate',
+  showing: 'showing',
   mentionTest: 'mention-test',
 } as const;
-
-// Имя действия над сообщением показывается в меню как есть.
-export const MARK_SHOWING = t('cmd.markShowing.name');
 
 export const MODAL = {
   remaining: 'probe:remaining',
@@ -43,13 +41,17 @@ export function commandDefinitions(): RESTPostAPIApplicationCommandsJSONBody[] {
       .setDescription(t('cmd.logwork.description'))
       .setContexts(guildOnly)
       .addStringOption((o) =>
-        o.setName('time').setDescription(t('cmd.logwork.time')).setRequired(true).setMaxLength(20),
+        o.setName('time').setDescription(t('cmd.logwork.time')).setRequired(true).setMaxLength(LIMITS.logworkTime),
       )
       .addStringOption((o) =>
-        o.setName('comment').setDescription(t('cmd.logwork.comment')).setRequired(true).setMaxLength(1000),
+        o
+          .setName('comment')
+          .setDescription(t('cmd.logwork.comment'))
+          .setRequired(true)
+          .setMaxLength(LIMITS.logworkComment),
       )
       .addStringOption((o) =>
-        o.setName('date').setDescription(t('cmd.logwork.date')).setRequired(false).setMaxLength(10),
+        o.setName('date').setDescription(t('cmd.logwork.date')).setRequired(false).setMaxLength(LIMITS.logworkDate),
       )
       .toJSON(),
     new SlashCommandBuilder()
@@ -63,13 +65,22 @@ export function commandDefinitions(): RESTPostAPIApplicationCommandsJSONBody[] {
       .setContexts(guildOnly)
       .toJSON(),
     new SlashCommandBuilder()
+      .setName(COMMAND.showing)
+      .setDescription(t('cmd.showing.description'))
+      .setContexts(guildOnly)
+      .addAttachmentOption((o) =>
+        o
+          .setName('image')
+          .setDescription(t('cmd.showing.image', { mb: SHOWING_MAX_BYTES / (1024 * 1024) }))
+          .setRequired(true),
+      )
+      .addStringOption((o) =>
+        o.setName('note').setDescription(t('cmd.showing.note')).setRequired(false).setMaxLength(LIMITS.showingNote),
+      )
+      .toJSON(),
+    new SlashCommandBuilder()
       .setName(COMMAND.mentionTest)
       .setDescription(t('cmd.mentionTest.description'))
-      .setContexts(guildOnly)
-      .toJSON(),
-    new ContextMenuCommandBuilder()
-      .setName(MARK_SHOWING)
-      .setType(ApplicationCommandType.Message)
       .setContexts(guildOnly)
       .toJSON(),
   ];

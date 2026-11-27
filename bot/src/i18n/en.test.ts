@@ -4,10 +4,10 @@ import { en } from './en.js';
 import { t, tOptional } from './index.js';
 
 // Ограничения Discord: описание команды и параметра до 100 символов, заголовок формы и подпись
-// поля до 45, имя действия над сообщением до 32.
+// поля до 45.
 test('command and option descriptions fit 100 characters', () => {
   for (const [key, text] of Object.entries(en)) {
-    if (key.startsWith('cmd.') && key !== 'cmd.markShowing.name') {
+    if (key.startsWith('cmd.')) {
       assert.ok(text.length >= 1 && text.length <= 100, `${key} is ${text.length} characters`);
     }
   }
@@ -19,10 +19,6 @@ test('modal titles and labels fit 45 characters', () => {
       assert.ok(text.length <= 45, `${key} is ${text.length} characters`);
     }
   }
-});
-
-test('message command name fits 32 characters', () => {
-  assert.ok(en['cmd.markShowing.name'].length <= 32);
 });
 
 test('placeholders are filled', () => {

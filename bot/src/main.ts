@@ -13,7 +13,8 @@ async function main(): Promise<void> {
   await mop.signIn();
   logInfo('signed in to MOP as the bot account');
 
-  const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+  // Упоминаний по умолчанию нет ни в одном сообщении бота; /mention-test разрешает одно явно.
+  const client = new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: { parse: [] } });
   const allowed = { guildId: config.discord.guildId, categoryId: config.discord.categoryId };
 
   client.once(Events.ClientReady, () => logInfo('connected to Discord'));

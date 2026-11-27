@@ -1,8 +1,14 @@
-// Обработка команд. Порядок для каждой: проверка категории → ответ (или отложенный ответ, если
-// нужен запрос в MOP). Все ответы видит только автор команды, кроме /mention-test.
-// Расчётов и правил здесь нет; разбор времени и дня в src/probe/ — временная копия для пробы.
+// Обработка команд. Первое, что делается с любым взаимодействием, на которое можно ответить, —
+// проверка категории. Вне категории бот отвечает одной строкой, видной только автору, и больше
+// ничего не читает, не скачивает и не пишет в журнал. Тест src/commands/handlers.test.ts ломается,
+// если что-то встанет перед проверкой.
+//
+// Все ответы видит только автор команды; обычные сообщения бот пишет только в /showing и
+// /mention-test. Упоминаний нет нигде, кроме /mention-test, где упоминается только автор.
+// Расчётов и правил здесь нет: подставные правила проб лежат в src/probe/.
 
 import {
+  AttachmentBuilder,
   LabelBuilder,
   MessageFlags,
   ModalBuilder,
@@ -12,7 +18,6 @@ import {
   TextInputStyle,
   type ChatInputCommandInteraction,
   type Interaction,
-  type MessageContextMenuCommandInteraction,
   type ModalSubmitInteraction,
   type RepliableInteraction,
 } from 'discord.js';
@@ -21,17 +26,27 @@ import { t, tOptional, type MessageKey } from '../i18n/index.js';
 import { logError } from '../log.js';
 import type { MopClient } from '../mop/client.js';
 import type { Whoami } from '../mop/types.js';
-import { isImageAttachment, parseCdnExpiry } from '../probe/cdn.js';
+import { parseCdnExpiry } from '../probe/cdn.js';
 import { localToday, parseWorkDate } from '../probe/date.js';
+import { COMPLEXITY_VALUES, LIMITS, cleanComment, isComplexityValue } from '../probe/forms.js';
+import {
+  SHOWING_DOWNLOAD_TIMEOUT_MS,
+  SHOWING_MAX_BYTES,
+  checkShowingAttachment,
+  isDiscordCdnUrl,
+  timeLeft,
+} from '../probe/showing.js';
 import { parseDuration, splitMinutes } from '../probe/time.js';
-import { COMMAND, FIELD, MARK_SHOWING, MODAL } from './definitions.js';
+import { COMMAND, FIELD, MODAL } from './definitions.js';
 import { placeOf } from './place.js';
 
-export type Context = { allowed: Allowed; mop: MopClient };
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export type Context = { allowed: Allowed; mop: MopClient; fetch?: FetchLike };
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 // В ответах бота никто не упоминается: ни люди, ни роли, ни @everyone.
-const NO_MENTIONS = { parse: [] as never[] };
+export const NO_MENTIONS = { parse: [] as never[] };
 
 async function sayPrivately(interaction: RepliableInteraction, content: string): Promise<void> {
   if (interaction.deferred || interaction.replied) {
@@ -43,19 +58,19 @@ async function sayPrivately(interaction: RepliableInteraction, content: string):
 
 export async function handleInteraction(interaction: Interaction, ctx: Context): Promise<void> {
   if (!interaction.isRepliable()) return;
-  if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand() && !interaction.isModalSubmit()) {
+
+  // Проверка категории — до любого чтения команды, её полей и канала.
+  if (!isAllowedPlace(placeOf(interaction), ctx.allowed)) {
+    await interaction.reply({ content: t('common.refusedOutsideCategory'), flags: EPHEMERAL, allowedMentions: NO_MENTIONS });
     return;
   }
 
-  if (!isAllowedPlace(placeOf(interaction), ctx.allowed)) {
-    await sayPrivately(interaction, t('common.refusedOutsideCategory'));
-    return;
-  }
+  // Другие виды взаимодействий (кнопки, действия над сообщением) бот не обрабатывает.
+  if (!interaction.isChatInputCommand() && !interaction.isModalSubmit()) return;
 
   const label = interaction.isModalSubmit() ? interaction.customId : interaction.commandName;
   try {
     if (interaction.isChatInputCommand()) await chatCommand(interaction, ctx);
-    else if (interaction.isMessageContextMenuCommand()) await markShowing(interaction);
     else await modalSubmit(interaction);
   } catch (error) {
     logError(`command ${label} failed`, error);
@@ -73,6 +88,8 @@ async function chatCommand(interaction: ChatInputCommandInteraction, ctx: Contex
       return interaction.showModal(remainingModal());
     case COMMAND.estimate:
       return interaction.showModal(estimateModal());
+    case COMMAND.showing:
+      return showing(interaction, ctx);
     case COMMAND.mentionTest:
       return mentionTest(interaction);
     default:
@@ -84,6 +101,7 @@ async function chatCommand(interaction: ChatInputCommandInteraction, ctx: Contex
 // /whoami
 // ---------------------------------------------------------------------------------------------
 
+// Запрос в MOP всегда от имени автора взаимодействия: никакое поле команды или формы сюда не идёт.
 async function askMop(interaction: RepliableInteraction, ctx: Context): Promise<Whoami | null> {
   try {
     return await ctx.mop.whoami(interaction.user.id);
@@ -133,14 +151,16 @@ async function logwork(interaction: ChatInputCommandInteraction, ctx: Context) {
   if (!duration.ok) {
     return sayPrivately(interaction, t(DURATION_ERROR[duration.reason] ?? 'logwork.error.format'));
   }
-  const comment = interaction.options.getString('comment', true).trim();
+  const comment = cleanComment(interaction.options.getString('comment', true));
   if (!comment) return sayPrivately(interaction, t('logwork.error.commentEmpty'));
 
-  // «Сегодня» — по часовому поясу человека из MOP; если MOP его не назвал — по этому компьютеру.
   await interaction.deferReply({ flags: EPHEMERAL });
   const me = await askMop(interaction, ctx);
-  const today = me?.person?.today ?? localToday();
-  const todayNote = me?.person?.today ? t('logwork.todayFromMop') : t('logwork.todayFromComputer');
+  if (!me) return sayPrivately(interaction, t('common.mopUnavailable'));
+  // ТОЛЬКО ДЛЯ ПРОБЫ: «сегодня» — по часовому поясу человека из MOP; если MOP ответил, но дня не
+  // назвал (человек не найден), — по этому компьютеру. В части C день проверяет база.
+  const today = me.person?.today ?? localToday();
+  const todayNote = me.person?.today ? t('logwork.todayFromMop') : t('logwork.todayFromComputer');
 
   const day = parseWorkDate(interaction.options.getString('date'), today);
   if (!day.ok) {
@@ -164,7 +184,7 @@ function hoursInput(placeholder: MessageKey): TextInputBuilder {
     .setCustomId(FIELD.hours)
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
-    .setMaxLength(10)
+    .setMaxLength(LIMITS.hoursField)
     .setPlaceholder(t(placeholder));
 }
 
@@ -179,11 +199,7 @@ export function remainingModal(): ModalBuilder {
     );
 }
 
-const COMPLEXITY: { value: string; label: MessageKey }[] = [
-  { value: 'simple', label: 'estimate.complexity.simple' },
-  { value: 'medium', label: 'estimate.complexity.medium' },
-  { value: 'complex', label: 'estimate.complexity.complex' },
-];
+const complexityLabel = (value: (typeof COMPLEXITY_VALUES)[number]): MessageKey => `estimate.complexity.${value}`;
 
 export function estimateModal(): ModalBuilder {
   const select = new StringSelectMenuBuilder()
@@ -191,7 +207,11 @@ export function estimateModal(): ModalBuilder {
     .setRequired(true)
     .setMinValues(1)
     .setMaxValues(1)
-    .addOptions(COMPLEXITY.map((c) => new StringSelectMenuOptionBuilder().setValue(c.value).setLabel(t(c.label))));
+    .addOptions(
+      COMPLEXITY_VALUES.map((value) =>
+        new StringSelectMenuOptionBuilder().setValue(value).setLabel(t(complexityLabel(value))),
+      ),
+    );
   return new ModalBuilder()
     .setCustomId(MODAL.estimate)
     .setTitle(t('estimate.modal.title'))
@@ -211,39 +231,61 @@ async function modalSubmit(interaction: ModalSubmitInteraction) {
   }
   if (interaction.customId === MODAL.estimate) {
     const value = interaction.fields.getStringSelectValues(FIELD.complexity)[0];
-    const option = COMPLEXITY.find((c) => c.value === value);
-    const complexity = option ? t(option.label) : '—';
+    const complexity = isComplexityValue(value) ? t(complexityLabel(value)) : '—';
     return sayPrivately(interaction, t('estimate.result', { hours, complexity, probe }));
   }
   return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Mark as showing — проба: есть ли картинка и сколько живёт ссылка. Ссылка не печатается.
+// /showing — проба: бот выкладывает в этом же канале своё сообщение с копией картинки и говорит
+// автору, сколько живёт ссылка на эту копию. Ссылки не печатаются и не пишутся в журнал.
 // ---------------------------------------------------------------------------------------------
 
-function timeLeft(until: Date, now: Date): string {
-  const minutes = Math.max(0, Math.round((until.getTime() - now.getTime()) / 60000));
-  return t('markShowing.left', { h: Math.floor(minutes / 60), m: minutes % 60 });
+const MB = 1024 * 1024;
+
+// Картинку бот скачивает сам и загружает заново: так вложение принадлежит его собственному
+// сообщению, и позже он сможет перечитать это сообщение за свежей ссылкой.
+async function downloadImage(fetchImpl: FetchLike, url: string): Promise<Buffer | 'too_large'> {
+  if (!isDiscordCdnUrl(url)) throw new Error('attachment is not on the Discord CDN');
+  const response = await fetchImpl(url, {
+    signal: AbortSignal.timeout(SHOWING_DOWNLOAD_TIMEOUT_MS),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('attachment download failed');
+  const declared = Number(response.headers.get('content-length') ?? '0');
+  if (declared > SHOWING_MAX_BYTES) return 'too_large';
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length === 0) throw new Error('attachment is empty');
+  return bytes.length > SHOWING_MAX_BYTES ? 'too_large' : bytes;
 }
 
-async function markShowing(interaction: MessageContextMenuCommandInteraction) {
-  if (interaction.commandName !== MARK_SHOWING) return undefined;
-  const images = [...interaction.targetMessage.attachments.values()].filter(isImageAttachment);
-  if (images.length === 0) return sayPrivately(interaction, t('markShowing.noImage'));
+async function showing(interaction: ChatInputCommandInteraction, ctx: Context) {
+  await interaction.deferReply({ flags: EPHEMERAL });
+  const image = interaction.options.getAttachment('image', true);
+  const check = checkShowingAttachment({ contentType: image.contentType, size: image.size });
+  const mb = SHOWING_MAX_BYTES / MB;
+  if (!check.ok) {
+    return sayPrivately(interaction, check.reason === 'too_large' ? t('showing.tooLarge', { mb }) : t('showing.notImage'));
+  }
+  const channel = interaction.channel;
+  if (!channel || !channel.isSendable()) return sayPrivately(interaction, t('showing.cannotPost'));
 
-  const now = new Date();
-  const lines = [t(images.length === 1 ? 'markShowing.image.one' : 'markShowing.image.other', { count: images.length })];
-  images.forEach((image, i) => {
-    const until = parseCdnExpiry(image.url);
-    lines.push(
-      until
-        ? t('markShowing.linkValidUntil', { index: i + 1, until: until.toISOString(), left: timeLeft(until, now) })
-        : t('markShowing.linkNoExpiry', { index: i + 1 }),
-    );
+  const bytes = await downloadImage(ctx.fetch ?? fetch, image.url);
+  if (bytes === 'too_large') return sayPrivately(interaction, t('showing.tooLarge', { mb }));
+
+  const note = interaction.options.getString('note')?.trim();
+  const posted = await channel.send({
+    content: note ? t('showing.captionWithNote', { note }) : t('showing.caption'),
+    files: [new AttachmentBuilder(bytes, { name: check.fileName })],
+    allowedMentions: NO_MENTIONS,
   });
-  lines.push(t('common.probeOnly'));
-  return sayPrivately(interaction, lines.join('\n'));
+
+  const copy = [...posted.attachments.values()][0];
+  const until = copy ? parseCdnExpiry(copy.url) : null;
+  if (!until) return sayPrivately(interaction, t('showing.linkNoExpiry'));
+  const { h, m } = timeLeft(until, new Date());
+  return sayPrivately(interaction, t('showing.linkValidUntil', { until: until.toISOString(), h, m }));
 }
 
 // ---------------------------------------------------------------------------------------------
