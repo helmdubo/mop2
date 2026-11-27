@@ -155,20 +155,20 @@ values
 
 -- Записи, на которых пробуют правки.
 select t.bot(6);
-select t.log(8, '20h', 'cap-20h', (t.today(6) - 1)::text);
-select t.log(8, '4h', 'cap-4h', (t.today(6) - 1)::text);
-select t.log(8, '3h', 'other-day-3h', (t.today(6) - 2)::text);
-select t.log(8, '2h', 'own', (t.today(6) - 3)::text);
-select t.log(8, '1h', 'own-void', (t.today(6) - 3)::text);
-select t.log(8, '1h', 'pm-target', (t.today(6) - 4)::text);
-select t.log(9, '1h', 'other-project', (t.today(6) - 4)::text);
-select t.log(8, '1h', 'founder-target-by-founder', (t.today(6) - 4)::text);
+select t.log(8, '20h', 'cap-20h', (t.today(6) - 1)::text) is not null;
+select t.log(8, '4h', 'cap-4h', (t.today(6) - 1)::text) is not null;
+select t.log(8, '3h', 'other-day-3h', (t.today(6) - 2)::text) is not null;
+select t.log(8, '2h', 'own', (t.today(6) - 3)::text) is not null;
+select t.log(8, '1h', 'own-void', (t.today(6) - 3)::text) is not null;
+select t.log(8, '1h', 'pm-target', (t.today(6) - 4)::text) is not null;
+select t.log(9, '1h', 'other-project', (t.today(6) - 4)::text) is not null;
+select t.log(8, '1h', 'founder-target-by-founder', (t.today(6) - 4)::text) is not null;
 select t.bot(7);
-select t.log(1, '1h', 'a7-k01', (t.today(7) - 2)::text);
+select t.log(1, '1h', 'a7-k01', (t.today(7) - 2)::text) is not null;
 select t.web(1);
-select t.log(8, '1h', 'founder-own', (t.today(1) - 1)::text);
+select t.log(8, '1h', 'founder-own', (t.today(1) - 1)::text) is not null;
 select t.bot(10);
-select t.log(8, '1h', 'kiritimati', (t.today(10) - 1)::text);
+select t.log(8, '1h', 'kiritimati', (t.today(10) - 1)::text) is not null;
 reset role;
 
 select is((select count(*)::int from t.ids), 11, 'все пробные записи внесены');
@@ -257,7 +257,7 @@ select is(t.revisions('pm-target'), 'create,edit,edit,void', 'правки PM и
 select is(
   (select format('%s|%s|%s|%s|%s', actor_person_id = t.pid(2), via, old_minutes, new_minutes, reason)
    from public.time_entry_revision where entry_id = t.eid('pm-target') and kind = 'edit' order by id limit 1),
-  'true|web|60|120|client call was shorter',
+  't|web|60|120|client call was shorter',
   'история: кто, через что, было, стало и причина');
 select is(
   (select format('%s|%s', via, reason) from public.time_entry_revision

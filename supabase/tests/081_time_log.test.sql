@@ -269,7 +269,7 @@ select ok(t.today(10) > t.today(11), 'проверка на месте: у дв�
 select is(
   (select format('%s|%s|%s|%s|%s', person_id = t.pid(6), card_id = t.k(2), minutes, entered_via, work_date = t.today(6))
    from public.time_entry where comment = 'a6-bot-k02'),
-  'true|true|100|bot|true',
+  't|t|100|bot|t',
   'запись: автор, карточка, минуты, канал и сегодняшний день');
 select is((select entered_via from public.time_entry where comment = 'pm2-web-k08'), 'web', 'канал веба записан');
 select is((select entered_on - work_date from public.time_entry where comment = 'm12-k07-before-move'), 4,

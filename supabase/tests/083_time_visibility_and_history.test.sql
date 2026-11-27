@@ -226,7 +226,7 @@ select is((select format('%s|%s|%s|%s', days_late, is_late, is_edited, hour_type
            from public.time_entry e cross join lateral (select public.days_late(e), public.is_late(e),
              public.is_edited(e), public.hour_type(e)) f (days_late, is_late, is_edited, hour_type)
            where e.id = t.e(1)),
-  '1|true|false|new', 'отметки своей записи: внесена через день, не исправлена, новая работа');
+  '1|t|f|new', 'отметки своей записи: внесена через день, не исправлена, новая работа');
 select is((select public.days_late(e) from public.time_entry e where e.id = t.e(10)), 0,
   'внесено за секунду до полуночи — тот же день');
 select is((select public.days_late(e) from public.time_entry e where e.id = t.e(11)), 1,

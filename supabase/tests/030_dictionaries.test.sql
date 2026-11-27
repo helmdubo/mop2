@@ -65,8 +65,8 @@ select is(
   'накладные проекта по схеме Founder');
 select is(
   (select array_agg(name order by name) from public.card_type where work_class = 'internal'),
-  array['1x1', 'Настройка среды', 'Обучение', 'Студийный митинг', 'Тимбилдинг'],
-  'внутренняя работа студии по схеме Founder');
+  array['1x1', 'Idle', 'Настройка среды', 'Обучение', 'Студийный митинг', 'Тимбилдинг'],
+  'внутренняя работа студии по схеме Founder (с шага 2, часть C, — и простой Idle)');
 select is(
   (select array_agg(role_key order by role_key) from public.role_permission
    where permission_key = 'edit_dictionaries' and enabled),
