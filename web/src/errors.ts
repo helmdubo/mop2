@@ -1,6 +1,6 @@
 // Ошибки базы и входа → понятный человеку текст из словаря. Правил здесь нет: что разрешено,
 // решает база, веб только пересказывает её ответ. Сырой текст базы человеку не показывается.
-import { t } from './i18n';
+import { isMessageKey, t } from './i18n';
 import { statusCategoryLabel } from './labels';
 
 export const NO_RIGHTS = t('error.noRights');
@@ -52,8 +52,11 @@ function codedErrorText(error: DatabaseError): string | null {
       return t('error.db.status_category_fixed');
     case 'change_log_append_only':
       return t('error.db.change_log_append_only');
-    default:
-      return null;
+    default: {
+      // Код без подставляемых значений: текст лежит в словаре под error.db.<код>.
+      const key = `error.db.${error.message ?? ''}`;
+      return MACHINE_CODE.test(error.message ?? '') && isMessageKey(key) ? t(key) : null;
+    }
   }
 }
 

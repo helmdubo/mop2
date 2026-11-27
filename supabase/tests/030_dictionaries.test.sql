@@ -172,9 +172,10 @@ select lives_ok($$insert into public.project (name, kind) values ('Лид про
   'после включения галочки Cell Lead заводит проекты');
 reset role;
 
+-- С шага 2 через бота работают только действия с permission.via_bot; проекты — только веб.
 select t.login('a3000000-0000-4000-8000-000000000009', '300000000000000004');
-select lives_ok($$insert into public.project (name, kind) values ('Лид проект из Discord', 'internal')$$,
-  'включённое право лида ячейки действует и через бота');
+select throws_ok($$insert into public.project (name, kind) values ('Лид проект из Discord', 'internal')$$,
+  '42501', null, 'включённое право лида ячейки на проекты через бота не действует: это действие только для веба');
 reset role;
 
 -- ---------------------------------------------------------------------------------------------
