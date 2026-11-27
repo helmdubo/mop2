@@ -22,14 +22,6 @@ const {
 
 const status = (id, category, position) => ({ id, name: id, category, position, is_archived: false });
 const STATUSES = [status('New', 'queue', 10), status('In Progress', 'work', 10), status('Done', 'done', 10)];
-const TYPES = [
-  { id: 'asset', name: 'MP asset', kind: 'object' },
-  { id: 'ref', name: 'ref/blockout', kind: 'stage' },
-  { id: 'lod', name: 'lod00', kind: 'stage' },
-  { id: 'dress', name: 'set dressing', kind: 'stage' },
-  { id: 'extra', name: 'cleanup', kind: 'stage' },
-  { id: 'atlas', name: 'Atlas', kind: 'stage' },
-];
 const PIPELINE_STAGES = [
   { pipeline_id: 'mid', card_type_id: 'dress', position: 30, is_default: true },
   { pipeline_id: 'mid', card_type_id: 'ref', position: 10, is_default: true },
@@ -64,7 +56,7 @@ function card(id, extra = {}) {
 }
 
 const ids = (list) => list.map((item) => item.id);
-const order = (list) => tileOrder(indexById(list), indexById(TYPES), PIPELINE_STAGES);
+const order = (list) => tileOrder(indexById(list), PIPELINE_STAGES);
 const role = (role_key, cell_id = null) => ({ role_key, role_name: role_key, cell_id, cell_name: null, valid_from: '2026-01-01', valid_to: null });
 const CTX = { parent: null, kind: 'stage', category: 'queue', hasStages: false };
 const shown = (rights) => Object.keys(rights).filter((key) => rights[key]).sort();
@@ -91,17 +83,17 @@ describe('stages follow the pipeline order of their object', () => {
     assert.deepEqual(ids(sortStages(stages, indexById(all), PIPELINE_STAGES)), expected);
   });
 
-  test('board: stages of one object in the same column keep the pipeline order', () => {
+  test('board: the object tile first, then its stages in the pipeline order', () => {
     const tiles = boardTiles(all, NO_FILTERS);
     const [plant] = boardRows([LANE], tiles, boardGroups(STATUSES, tiles), order(all));
-    assert.deepEqual(ids(plant.cells.get('New')), expected);
+    assert.deepEqual(ids(plant.cells.get('New')), ['Depot', ...expected]);
   });
 
   test('different objects in one column are ordered by object name first', () => {
     const list = [...all, card('Archive hall', { pipeline_id: 'mid' }), card('o-lod', { parent_id: 'Archive hall', card_type_id: 'lod', name: 'lod00' })];
     const tiles = boardTiles(list, NO_FILTERS);
     const [plant] = boardRows([LANE], tiles, boardGroups(STATUSES, tiles), order(list));
-    assert.deepEqual(ids(plant.cells.get('New')), ['o-lod', ...expected]);
+    assert.deepEqual(ids(plant.cells.get('New')), ['Archive hall', 'o-lod', 'Depot', ...expected]);
   });
 });
 

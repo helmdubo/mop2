@@ -73,17 +73,18 @@ export function matchesPeople(card: Card, filters: WorkFilters): boolean {
 // Доска
 // ---------------------------------------------------------------------------------------------
 
-// Плитки доски. Объект со стадиями показан своими стадиями, его собственной плитки нет; объект,
-// у которого видимых стадий нет (их нет совсем, все в архиве или человеку видна только сама
-// оболочка), показан своей плиткой со статусом, который выводит база. Стадии без оболочки и
-// задачи — своими плитками.
+// Плитки доски (решение Founder 2026-11-27, бриф редакции 172): на доске видны все карточки —
+// объекты, стадии, задачи. Объект со стадиями — такая же плитка, в столбце статуса, который
+// выводит база (effective_status_id). Фильтры ячейки и ответственного отбирают каждую плитку
+// саму по себе; плитка объекта остаётся всегда, когда показана хотя бы одна его стадия, чтобы
+// стадии не висели без родителя.
 export function boardTiles(cards: readonly Card[], filters: WorkFilters): Card[] {
-  const shown = visibleCards(cards, filters.showArchived);
-  const withStages = new Set(shown.filter((card) => card.parent_id).map((card) => card.parent_id));
-  return shown
-    .filter((card) => !withStages.has(card.id))
-    .filter((card) => filters.laneId === ANY || card.lane_id === filters.laneId)
-    .filter((card) => matchesPeople(card, filters));
+  const inLane = visibleCards(cards, filters.showArchived).filter(
+    (card) => filters.laneId === ANY || card.lane_id === filters.laneId,
+  );
+  const passed = inLane.filter((card) => matchesPeople(card, filters));
+  const parentsOfPassed = new Set(passed.map((card) => card.parent_id).filter(Boolean));
+  return inLane.filter((card) => matchesPeople(card, filters) || parentsOfPassed.has(card.id));
 }
 
 export type BoardGroup = { category: StatusCategory; statuses: Status[] };
@@ -163,22 +164,52 @@ export function sortStages(
   return [...stages].sort(compareStages(cardsById, pipelineStages));
 }
 
-// Порядок плиток в клетке доски: по названию (объекта — у стадии); стадии одного объекта — в
-// порядке его пайплайна; остальное — по плашке.
+// Порядок плиток в клетке доски: по названию карточки верхнего уровня (у стадии — её объекта);
+// внутри одного объекта — сначала плитка объекта, затем его стадии в порядке пайплайна.
+// Одиночные карточки встают в общий порядок по своему названию.
 export function tileOrder(
   cardsById: Map<string, Card>,
-  typesById: Map<string, CardType>,
   pipelineStages: readonly PipelineStage[],
 ): (a: Card, b: Card) => number {
   const stages = compareStages(cardsById, pipelineStages);
+  const top = (card: Card): Card => (card.parent_id ? (cardsById.get(card.parent_id) ?? card) : card);
   return (a, b) => {
-    const la = tileLabel(a, cardsById, typesById);
-    const lb = tileLabel(b, cardsById, typesById);
-    const byTitle = la.title.localeCompare(lb.title);
-    if (byTitle !== 0) return byTitle;
-    if (a.parent_id && a.parent_id === b.parent_id) return stages(a, b);
-    return la.badge.localeCompare(lb.badge) || a.id.localeCompare(b.id);
+    const ta = top(a);
+    const tb = top(b);
+    const byTop = ta.name.localeCompare(tb.name) || ta.id.localeCompare(tb.id);
+    if (byTop !== 0) return byTop;
+    if (a.id === ta.id) return b.id === tb.id ? 0 : -1;
+    if (b.id === tb.id) return 1;
+    return stages(a, b);
   };
+}
+
+// Счётчик «N of M stages done» на плитке объекта: по всем его стадиям не в архиве. null — счётчика
+// нет: у карточки нет стадий, или человек видит не все карточки (художник, Cell Lead) — часть
+// стадий ему не приходит, и число было бы неверным.
+export type StageCount = { done: number; total: number };
+
+export function stageCount(
+  object: Card,
+  cards: readonly Card[],
+  statuses: readonly Status[],
+  seesAll: boolean,
+): StageCount | null {
+  if (!seesAll || object.parent_id) return null;
+  const stages = cards.filter((card) => card.parent_id === object.id && !card.is_archived);
+  if (stages.length === 0) return null;
+  const done = new Set(statuses.filter((status) => status.category === 'done').map((status) => status.id));
+  return { done: stages.filter((stage) => done.has(stage.status_id)).length, total: stages.length };
+}
+
+// Видит ли человек все карточки (Team Lead, PM, Founder) — как private.sees_all_cards() в вебе.
+export function seesAllCards(me: Pick<WhoAmI, 'roles'>): boolean {
+  return me.roles.some((role) => ['team_lead', 'pm', 'founder'].includes(role.role_key));
+}
+
+// Сколько плиток в столбце по всем строкам доски (плитки объектов тоже).
+export function columnCount(rows: readonly BoardRow[], statusId: string): number {
+  return rows.reduce((sum, row) => sum + (row.cells.get(statusId)?.length ?? 0), 0);
 }
 
 // Есть ли у объекта стадии не в архиве (тогда его статус выводится из стадий и вручную не

@@ -228,6 +228,7 @@ export const en = {
   'work.noLanes': 'This project has no lanes yet. Lanes are added in Dictionaries → Projects.',
   'work.cards.one': '{count} card',
   'work.cards.other': '{count} cards',
+  'work.stagesDone': '{done} of {total} stages done',
   'work.laneEmpty': 'No cards in this lane.',
   'work.col.card': 'Card',
   'work.col.status': 'Status',

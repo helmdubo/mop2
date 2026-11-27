@@ -983,6 +983,22 @@ label.inline-label {
   gap: 6px;
 }
 
+/* Плитка объекта со стадиями: отличается от плитки стадии с первого взгляда — кромка цветом
+   акцента слева и фон выделения. */
+.tile.tile-object {
+  border-left: 3px solid var(--accent);
+  background: var(--selected);
+}
+
+.tile-count {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.tile.dimmed.tile-object {
+  border-left-color: var(--muted);
+}
+
 /* Название стадии или типа на плитке: как в справочнике (lod00, ref/blockout), без заглавных. */
 .badge {
   padding: 0 6px;

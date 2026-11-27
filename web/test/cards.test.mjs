@@ -100,7 +100,7 @@ const CARDS = [
 ];
 
 const ids = (list) => list.map((item) => item.id);
-const order = (list) => tileOrder(indexById(list), indexById(TYPES), PIPELINE_STAGES);
+const order = (list) => tileOrder(indexById(list), PIPELINE_STAGES);
 const label = (list) => {
   const byId = indexById(list);
   const types = indexById(TYPES);
@@ -112,28 +112,29 @@ const label = (list) => {
 // ---------------------------------------------------------------------------------------------
 
 describe('board tiles', () => {
-  test('an object with stages is shown through its stages; others by their own tile; archived ones are hidden', () => {
-    assert.deepEqual(ids(boardTiles(CARDS, NO_FILTERS)).sort(), ['Crane', 'Gate', 'W-lod', 'W-ref']);
+  test('every card is a tile: objects with stages, their stages, loose cards; archived ones are hidden', () => {
+    assert.deepEqual(ids(boardTiles(CARDS, NO_FILTERS)).sort(), ['Crane', 'Gate', 'W-lod', 'W-ref', 'Warehouse']);
   });
 
-  test('with Show archived the archived object is shown through its stage too', () => {
+  test('with Show archived the archived object and its stage are tiles too', () => {
     const tiles = ids(boardTiles(CARDS, { ...NO_FILTERS, showArchived: true })).sort();
-    assert.deepEqual(tiles, ['Crane', 'Gate', 'T-ref', 'W-lod', 'W-ref']);
+    assert.deepEqual(tiles, ['Crane', 'Gate', 'T-ref', 'Tower', 'W-lod', 'W-ref', 'Warehouse']);
   });
 
-  test('an object whose stages the viewer cannot see gets its own tile (artist sees only his stage)', () => {
+  test('the viewer sees the object tile and only the stages that reach him (artist sees his stage)', () => {
     const watcherView = [card('Warehouse', { pipeline_id: 'mid', effective_status_id: 'In Progress' })];
     assert.deepEqual(ids(boardTiles(watcherView, NO_FILTERS)), ['Warehouse']);
     const artistView = CARDS.filter((item) => ['Warehouse', 'W-lod'].includes(item.id));
-    assert.deepEqual(ids(boardTiles(artistView, NO_FILTERS)), ['W-lod']);
+    assert.deepEqual(ids(boardTiles(artistView, NO_FILTERS)).sort(), ['W-lod', 'Warehouse']);
   });
 
   test('filters by lane, cell (including "no cell") and responsible person (including "not assigned")', () => {
     assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, laneId: 'Port' })), ['Gate']);
     assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, cellId: 'south' })), ['Crane']);
     assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, cellId: NONE })), ['Gate']);
-    assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, assigneeId: 'bob' })), ['W-lod']);
-    assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, assigneeId: NONE })), ['Gate']);
+    // Фильтр, оставивший стадию, оставляет и плитку её объекта.
+    assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, assigneeId: 'bob' })), ['Warehouse', 'W-lod']);
+    assert.deepEqual(ids(boardTiles(CARDS, { ...NO_FILTERS, assigneeId: NONE })), ['Warehouse', 'Gate']);
   });
 
   test('a stage tile is titled by its object and badged with the stage; other tiles by name and type', () => {
@@ -173,7 +174,8 @@ describe('board columns and rows', () => {
     const tiles = boardTiles(CARDS, NO_FILTERS);
     const groups = boardGroups(STATUSES, tiles);
     const rows = boardRows(LANES, tiles, groups, order(CARDS));
-    assert.deepEqual(rows.map((row) => [row.lane.id, row.count]), [['Plant', 3], ['Port', 1]]);
+    assert.deepEqual(rows.map((row) => [row.lane.id, row.count]), [['Plant', 4], ['Port', 1]]);
+    assert.deepEqual(ids(rows[0].cells.get('In Progress')), ['Warehouse', 'W-lod']);
     assert.deepEqual(ids(rows[0].cells.get('Ready')), ['Crane']);
     assert.deepEqual(ids(rows[0].cells.get('Done')), ['W-ref']);
     const oldTiles = [card('x', { lane_id: 'Old lane' })];

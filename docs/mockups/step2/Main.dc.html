@@ -106,6 +106,17 @@ a{color:#8fcc9e}a:hover{color:#b7c9b9}
                 <sc-for list="{{ lane.cols }}" as="col" hint-placeholder-count="4">
                   <div style="display: flex; flex-direction: column; gap: 8px; min-height: 40px">
                     <sc-for list="{{ col.cards }}" as="card" hint-placeholder-count="2">
+                      <sc-if value="{{ card.object }}" hint-placeholder-val="{{ false }}">
+                        <a href="Card.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 9px; border: 1px solid #2c372f; border-left: 3px solid #8fcc9e; border-radius: 2px; background: #232d26; color: #b7c9b9; text-decoration: none">
+                          <div style="display: flex; gap: 8px; align-items: baseline; justify-content: space-between">
+                            <span style="font-weight: 600; min-width: 0; overflow-wrap: anywhere">{{ card.title }}</span>
+                            <span style="font-size: 11px; padding: 1px 6px; background: #252c27; color: #8a9e8e; border-radius: 2px; white-space: nowrap">object</span>
+                          </div>
+                          <span style="font-size: 12px">{{ card.done }}</span>
+                          <span style="font-size: 12px; color: #8a9e8e">{{ card.person }}</span>
+                        </a>
+                      </sc-if>
+                      <sc-if value="{{ card.tile }}" hint-placeholder-val="{{ true }}">
                       <a href="Card.dc.html" style="display: flex; flex-direction: column; border: 1px solid #2c372f; border-radius: 2px; background: #1d2420; color: #b7c9b9; text-decoration: none">
                         <sc-if value="{{ card.blocks }}" hint-placeholder-val="{{ true }}">
                           <div style="height: 86px; background: #232d26; border-bottom: 1px solid #2c372f; overflow: hidden">
@@ -154,6 +165,7 @@ a{color:#8fcc9e}a:hover{color:#b7c9b9}
                           </div>
                         </div>
                       </a>
+                      </sc-if>
                     </sc-for>
                   </div>
                 </sc-for>
@@ -174,27 +186,30 @@ class Component extends DCLogic {
     const card = (title, stage, person, time, kind, hold) => ({
       title, stage, person, time,
       blocks: kind === 'blocks', towers: kind === 'towers', empty: kind === 'empty',
-      hold: hold === true,
+      hold: hold === true, tile: true, object: false,
     });
+    // Объект со стадиями — своя плитка в столбце выведенного статуса, перед своими стадиями.
+    const object = (title, done, person) => ({ title, done, person, object: true, tile: false });
     return {
       columns: [
         { name: 'New', count: '3' },
-        { name: 'In Progress', count: '5' },
+        { name: 'In Progress', count: '7' },
         { name: 'In Review', count: '2' },
         { name: 'Done', count: '4' },
       ],
       lanes: [
         {
-          theme: 'Industrial zone', count: '8 cards',
+          theme: 'Industrial zone', count: '9 cards',
           cols: [
             { cards: [
-              card('Pump station', 'ref/blockout', 'Not assigned', '0h', 'empty'),
               card('Crane rail', 'lod00', 'Ilya Brandt', '0h', 'empty'),
+              card('Pump station', 'ref/blockout', 'Not assigned', '0h', 'empty'),
             ] },
             { cards: [
-              card('Warehouse', 'set dressing', 'Mira Castell', '12h 30m', 'blocks'),
               card('Boiler house', 'lod00', 'Ilya Brandt', '6h 40m', 'blocks', true),
               card('Fuel depot', 'lods/cls', 'Tomas Reik', '3h', 'blocks'),
+              object('Warehouse', '1 of 3 stages done', 'Mira Castell'),
+              card('Warehouse', 'set dressing', 'Mira Castell', '12h 30m', 'blocks'),
             ] },
             { cards: [
               card('Warehouse', 'lod00', 'Mira Castell', '18h 10m', 'blocks'),
@@ -206,12 +221,13 @@ class Component extends DCLogic {
           ],
         },
         {
-          theme: 'Skyscrapers', count: '6 cards',
+          theme: 'Skyscrapers', count: '7 cards',
           cols: [
             { cards: [
               card('Tower C', 'ref/blockout', 'Not assigned', '0h', 'empty'),
             ] },
             { cards: [
+              object('Tower A', '1 of 2 stages done', 'Dana Whitlow'),
               card('Tower A', 'lod00', 'Dana Whitlow', '14h', 'towers'),
               card('Tower B', 'ref/blockout', 'Sven Arkady', '2h 15m', 'towers'),
             ] },
