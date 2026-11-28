@@ -307,7 +307,10 @@ select is(public.effective_status_id(jsonb_populate_record(null::public.card, js
 reset role;
 update public.card set status_id = t.status_id('Done') where id in (t.k(2), t.k(3));
 update public.card set is_archived = true where id in (t.k(2), t.k(3));
+-- Спрашивает PM: после t.web(9) в сессии остался вход человека 9, который объект не видит.
+select t.web(2);
 select is(t.eff(1), 'New', 'все стадии в архиве — у объекта его собственный статус');
+reset role;
 
 -- Карточка в архиве: действия со статусом — отказ.
 select t.bot(8);
