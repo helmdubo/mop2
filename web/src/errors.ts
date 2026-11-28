@@ -80,6 +80,8 @@ export function databaseErrorText(error: DatabaseError): string {
   // Ошибки самого Postgres: по SQLSTATE и имени ограничения.
   const code = error.code ?? '';
   const message = error.message ?? '';
+  // PostgREST не нашёл функцию: сайт уже обновили, а миграция ещё не дошла до базы.
+  if (code === 'PGRST202') return t('error.notYetAvailable');
   if (code === '42501' || /row-level security/i.test(message)) return NO_RIGHTS;
   if (code === '23505') {
     if (message.includes('person_contact_email_key')) return t('error.duplicateEmail');

@@ -355,6 +355,7 @@ export type CardRights = {
   assign: boolean;
   setStatus: boolean;
   take: boolean;
+  requeue: boolean;
   hold: boolean;
   release: boolean;
   archive: boolean;
@@ -368,6 +369,7 @@ const NOTHING: CardRights = {
   assign: false,
   setStatus: false,
   take: false,
+  requeue: false,
   hold: false,
   release: false,
   archive: false,
@@ -379,14 +381,18 @@ export type CardContext = {
   kind: CardKind | null;
   category: StatusCategory | null;
   hasStages: boolean;
+  // PM проекта карточки (project.pm_person_id); нет — никто не PM этого проекта.
+  projectPmId?: string | null;
 };
 
 // Какие кнопки показать на карточке. Повторяет права функций базы:
 // - править, переносить между темами, добавлять стадии — create_cards или лид ячейки карточки;
 // - переносить между ячейками — только distribute_cards (лиду без галочки — нет);
 // - назначать людей — assign_cards или лид ячейки карточки;
-// - статус внутри категории — лид ячейки карточки, а до ревью и ответственный; взять в работу —
-//   ответственный (оба — пока он художник или лид её ячейки). Человеку, у которого все роли —
+// - статус внутри категории — лид ячейки карточки, а до ревью и ответственный (пока он художник
+//   или лид её ячейки);
+// - взять в работу и вернуть в очередь — как private.start_right(): ответственный, а за него лид
+//   ячейки карточки, PM её проекта, Team Lead и Founder. Человеку, у которого все роли —
 //   художник, кнопок в вебе нет совсем: он работает в Discord;
 // - «On hold» и архив — hold_cards / archive_cards или лид ячейки карточки;
 // - с карточкой в архиве и со стадией объекта в архиве — только «вернуть» (у самой карточки).
@@ -399,10 +405,9 @@ export function cardRights(me: Me, card: Card, context: CardContext): CardRights
   }
   const edit = can(me, 'create_cards') || lead;
   const mayHold = can(me, 'hold_cards') || lead;
-  // Как private.works_on_card(): ответственный, пока у него действует роль художника или лида
-  // в ячейке карточки (вторая роль — PM, Team Lead — этого не меняет).
-  const worksOn = card.assignee_id === me.person.id && isMemberOfCell(me, card.cell_id);
+  const worksOn = worksOnCard(me, card);
   const earlyCategory = context.category === 'queue' || context.category === 'work';
+  const start = mayStart(me, card, context.projectPmId ?? null);
   return {
     edit,
     addStage: edit && !card.parent_id && context.kind === 'object',
@@ -410,13 +415,82 @@ export function cardRights(me: Me, card: Card, context: CardContext): CardRights
     assign: can(me, 'assign_cards') || lead,
     // Как card_set_status: лид ячейки — в любой категории, ответственный — до ревью.
     setStatus: (lead || (worksOn && earlyCategory)) && !context.hasStages,
-    // Как card_take: ответственный, карточка в очереди, не «On hold», не оболочка со стадиями.
-    take: worksOn && context.category === 'queue' && !card.is_on_hold && !context.hasStages,
+    // Как card_take: карточка в очереди, не «On hold», не оболочка со стадиями. Есть ли
+    // ответственный и в ячейке ли он, проверяет база и отвечает понятным отказом.
+    take: start && context.category === 'queue' && !card.is_on_hold && !context.hasStages,
+    // Как card_requeue: карточка в работе, не оболочка; «On hold» не мешает.
+    requeue: start && context.category === 'work' && !context.hasStages,
     hold: mayHold && !card.is_on_hold,
     release: mayHold && card.is_on_hold,
     archive: mayArchive,
     restore: false,
   };
+}
+
+// Как private.works_on_card(): ответственный, пока у него действует роль художника или лида
+// в ячейке карточки (вторая роль — PM, Team Lead — этого не меняет).
+function worksOnCard(me: Me, card: Card): boolean {
+  return me.person !== null && card.assignee_id === me.person.id && isMemberOfCell(me, card.cell_id);
+}
+
+function hasRole(me: Me, key: string): boolean {
+  return me.roles.some((role) => role.role_key === key);
+}
+
+// Как private.start_right() в вебе: начать карточку и вернуть её в очередь может ответственный,
+// а за него — лид ячейки карточки, PM её проекта (действующая роль PM и project.pm_person_id),
+// Team Lead и Founder (решения Founder 2026-11-27 и 2026-11-28).
+function mayStart(me: Me, card: Card, projectPmId: string | null): boolean {
+  if (!me.person) return false;
+  return (
+    worksOnCard(me, card) ||
+    isLeadOf(me, card.cell_id) ||
+    (hasRole(me, 'pm') && projectPmId === me.person.id) ||
+    hasRole(me, 'team_lead') ||
+    hasRole(me, 'founder')
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Перетаскивание на доске
+// ---------------------------------------------------------------------------------------------
+
+// Почему плитку нельзя взять: художник в вебе не двигает карточки (он работает в Discord),
+// объект со стадиями идёт за стадиями, с карточкой в архиве действий нет, у человека нет права.
+export type MoveBlock = 'artist' | 'object' | 'archived' | 'rights';
+
+export type MoveContext = {
+  parent: Card | null;
+  hasStages: boolean;
+  projectPmId: string | null;
+  statuses: readonly Status[];
+};
+
+export type MoveTargets = { targets: Set<string>; block: MoveBlock | null };
+
+// Куда можно бросить плитку: статусы (не в архиве), куда card_move базы пропустит этого человека.
+// Решает только по ПРАВУ человека и по самой плитке — объект со стадиями, архив. Предусловия
+// карточки (нет ответственного, он ушёл из ячейки, «On hold») не учитываются: плитку можно
+// бросить, а база ответит понятным отказом. В ревью и в «Готово» и из них — никогда: это
+// действия ревью и приёмки. Перенос в другую тему доска не делает (это решает экран).
+export function moveTargets(me: Me, card: Card, context: MoveContext): MoveTargets {
+  const none = (block: MoveBlock): MoveTargets => ({ targets: new Set(), block });
+  if (!me.person || isArtistOnly(me)) return none('artist');
+  if (context.hasStages) return none('object');
+  if (card.is_archived || context.parent?.is_archived || card.is_on_board === false) return none('archived');
+
+  const from = context.statuses.find((status) => status.id === card.status_id)?.category ?? null;
+  const open = context.statuses.filter((status) => !status.is_archived && status.id !== card.status_id);
+  const inCategory = (category: StatusCategory) => open.filter((status) => status.category === category);
+  // Как card_set_status: лид ячейки — в любой категории, ответственный — в очереди и в работе.
+  const within = isLeadOf(me, card.cell_id) || (worksOnCard(me, card) && (from === 'queue' || from === 'work'));
+  const start = mayStart(me, card, context.projectPmId);
+
+  const targets = new Set<string>();
+  if (from !== null && within) inCategory(from).forEach((status) => targets.add(status.id));
+  if (from === 'queue' && start) inCategory('work').forEach((status) => targets.add(status.id));
+  if (from === 'work' && start) inCategory('queue').forEach((status) => targets.add(status.id));
+  return { targets, block: targets.size > 0 ? null : 'rights' };
 }
 
 // ---------------------------------------------------------------------------------------------

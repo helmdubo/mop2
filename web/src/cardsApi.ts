@@ -124,6 +124,16 @@ export function setCardStatus(cardId: string, statusId: string) {
   return call('card_set_status', { p_card_id: cardId, p_status_id: statusId });
 }
 
+// Вернуть в очередь (из работы в первый статус очереди).
+export function requeueCard(cardId: string) {
+  return call('card_requeue', { p_card_id: cardId });
+}
+
+// Перетаскивание на доске: база сама решает, какое это действие, и ставит статус столбца.
+export function moveCard(cardId: string, statusId: string) {
+  return call('card_move', { p_card_id: cardId, p_status_id: statusId });
+}
+
 export function holdCard(cardId: string, reason: string) {
   return call('card_hold', { p_card_id: cardId, p_reason: reason });
 }

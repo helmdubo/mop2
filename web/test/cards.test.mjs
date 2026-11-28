@@ -254,13 +254,13 @@ describe('which card actions are shown to whom', () => {
     assert.deepEqual(shown(cardRights(ME.pm, plain, CTX)), ['archive', 'assign', 'distribute', 'edit', 'hold']);
   });
 
-  test('Founder and Team Lead: no hold or archive by default; Team Lead does not assign', () => {
-    assert.deepEqual(shown(cardRights(ME.founder, plain, CTX)), ['assign', 'distribute', 'edit']);
-    assert.deepEqual(shown(cardRights(ME.teamLead, plain, CTX)), ['distribute', 'edit']);
+  test('Founder and Team Lead: no hold or archive by default; Team Lead does not assign; both start a card for its responsible person', () => {
+    assert.deepEqual(shown(cardRights(ME.founder, plain, CTX)), ['assign', 'distribute', 'edit', 'take']);
+    assert.deepEqual(shown(cardRights(ME.teamLead, plain, CTX)), ['distribute', 'edit', 'take']);
   });
 
   test('the cell lead in his cell: everything but moving to another cell; not in a cell he does not lead', () => {
-    assert.deepEqual(shown(cardRights(ME.lead, plain, CTX)), ['archive', 'assign', 'edit', 'hold', 'setStatus']);
+    assert.deepEqual(shown(cardRights(ME.lead, plain, CTX)), ['archive', 'assign', 'edit', 'hold', 'setStatus', 'take']);
     assert.deepEqual(shown(cardRights(ME.otherLead, plain, CTX)), []);
     assert.deepEqual(shown(cardRights(ME.lead, card('k2', { cell_id: null }), CTX)), []);
   });
