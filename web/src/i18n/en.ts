@@ -467,6 +467,7 @@ export const en = {
   'error.db.card_wrong_category':
     'A status can change only within its column group; moving to review or done is done by actions',
   'error.db.card_no_assignee': 'This card has no responsible person: assign one first',
+  'error.db.card_not_in_work': 'Only a card in work can be returned to the queue',
   'error.db.card_move_review_only':
     'Moving into or out of review and done is done by review actions; they are coming later',
   'error.db.card_parent_invalid': 'A stage belongs only to a top-level object: cards are two levels deep',

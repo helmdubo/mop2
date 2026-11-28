@@ -16,8 +16,13 @@
 --     (card_no_assignee), и он должен сегодня состоять в её ячейке (assignee_not_in_cell).
 --   * card_move — одна точка входа для перетаскивания, только веб. Сама решает, какое это действие:
 --     та же категория — правила card_set_status; из очереди в работу — «взять в работу», в статус
---     столбца, куда бросили; в ревью, в «Готово» и из них — отказ card_move_review_only (эти
---     переходы делают действия ревью и приёмки, часть D).
+--     столбца, куда бросили; из работы в очередь — «вернуть в очередь», тоже в статус столбца;
+--     в ревью, в «Готово» и из них — отказ card_move_review_only (эти переходы делают действия
+--     ревью и приёмки, часть D).
+--   * card_requeue — «вернуть в очередь» (решение Founder 2026-11-28 на примере «PM по ошибке
+--     перетащил карточку Веры в In Progress и тянет обратно в New» — «Да, может»): те же люди, что
+--     начинают карточку, в тех же каналах. Ответственный не нужен, «On hold» не мешает, часы
+--     остаются на карточке. Не из работы — card_not_in_work.
 --   * card_set_status не меняется: внутри категории статус меняют ответственный (до ревью) и лид
 --     ячейки; PM проекта, Team Lead и Founder — нет (вопрос к Founder открыт).
 --   * История: триггер private.record_status_change пишет в status_change того, кто сделал запрос
@@ -133,6 +138,47 @@ begin
 end
 $$;
 
+-- Вернуть в очередь: из работы в статус очереди p_status_id. Право — как у «начать». Ответственный
+-- не нужен, «On hold» не мешает: ошибочное начало можно отменить всегда; записанные часы остаются
+-- на карточке. Проверки по порядку: право, архив, объект со стадиями, карточка в работе.
+create function private.requeue_card(p_card public.card, p_status_id uuid)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.require_start_right(p_card);
+  perform private.require_not_archived(p_card);
+  if private.card_has_stages(p_card.id) then
+    raise exception 'card_is_shell'
+      using errcode = '23514',
+            detail = 'The status of an object with stages follows its stages and is not set by hand';
+  end if;
+  if (select s.category from public.status s where s.id = p_card.status_id) <> 'work' then
+    raise exception 'card_not_in_work'
+      using errcode = '23514',
+            detail = 'Only a card in work can be returned to the queue';
+  end if;
+  update public.card set status_id = p_status_id where id = p_card.id;
+end
+$$;
+
+-- Вернуть в очередь (решение Founder 2026-11-28, бриф редакции 178): те же люди, что начинают
+-- карточку; в первый статус очереди.
+create function public.card_requeue(p_card_id uuid)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.requeue_card(private.card_for_action(p_card_id), private.first_status('queue'));
+end
+$$;
+
 -- ---------------------------------------------------------------------------------------------
 -- Взять в работу (подпись прежняя): ответственный — в любом канале, лид ячейки, PM проекта,
 -- Team Lead и Founder — в вебе. В первый статус работы.
@@ -202,9 +248,8 @@ begin
   elsif v_from = 'queue' and v_to.category = 'work' then
     perform private.start_card(v_card, v_to.id);
   else
-    raise exception 'card_wrong_category'
-      using errcode = '23514',
-            detail = 'A status can only change within its category; moving between categories is done by actions';
+    -- Остаётся из работы в очередь.
+    perform private.requeue_card(v_card, v_to.id);
   end if;
 end
 $$;
@@ -217,6 +262,9 @@ revoke all on function private.is_project_pm(uuid) from public;
 revoke all on function private.start_right(public.card) from public;
 revoke all on function private.require_start_right(public.card) from public;
 revoke all on function private.start_card(public.card, uuid) from public;
+revoke all on function private.requeue_card(public.card, uuid) from public;
+revoke all on function public.card_requeue(uuid) from public, anon;
+grant execute on function public.card_requeue(uuid) to authenticated;
 
 -- create or replace сохраняет права, но повторяем их явно, как в 20261127100100_cards.sql.
 revoke all on function public.card_take(uuid) from public, anon;

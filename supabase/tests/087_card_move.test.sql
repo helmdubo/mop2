@@ -8,7 +8,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(87);
+select plan(113);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -376,10 +376,83 @@ select is(t.move(4, 'In Progress'), 'card_move_review_only', 'из «Готов�
 reset role;
 select is(t.st(4), 'Done', 'ни один отказ карточку не сдвинул');
 
--- Из работы в очередь — пока не действие: «вернуть в очередь» ждёт слова Founder.
+-- ---------------------------------------------------------------------------------------------
+-- 4а. Вернуть в очередь (решение Founder 2026-11-28: «PM по ошибке перетащил карточку Веры в
+-- In Progress и тянет обратно в New» — «Да, может»): те же люди, что начинают карточку
+-- ---------------------------------------------------------------------------------------------
+
+select t.put(4, 'In Progress');
+select t.web(6);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'ok', 'ответственная возвращает свою карточку в очередь');
+reset role;
+select is(t.st(4), 'New', 'карточка в первом статусе очереди');
+select t.put(4, 'In Progress');
+select t.web(2);
+select is(t.move(4, 'Мув Ждёт'), 'ok', 'PM проекта перетаскивает карточку из работы в очередь');
+reset role;
+select is(
+  array[t.st(4), (select actor_person_id::text from public.status_change where card_id = t.k(4) order by id desc limit 1)],
+  array['Мув Ждёт', t.pid(2)::text], 'карточка встала в статус столбца, в истории записан PM');
 select t.put(4, 'In Progress');
 select t.web(4);
-select is(t.move(4, 'New'), 'card_wrong_category', 'из работы в очередь не перетащить');
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'ok', 'лид ячейки возвращает карточку в очередь');
+reset role;
+select t.put(4, 'In Progress');
+select t.web(3);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'ok', 'Team Lead возвращает карточку в очередь');
+reset role;
+select t.put(4, 'In Progress');
+select t.web(1);
+select is(t.move(4, 'New'), 'ok', 'Founder перетаскивает карточку обратно в очередь');
+reset role;
+select t.put(4, 'In Progress');
+select t.web(9);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'action_denied', 'PM другого проекта не возвращает');
+select is(t.move(4, 'New'), 'action_denied', '… и не перетаскивает в очередь');
+select t.web(12);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'action_denied', 'исполнитель не возвращает');
+select t.web(13);
+select is(t.move(4, 'New'), 'action_denied', 'наблюдатель не перетаскивает в очередь');
+select t.web(5);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'card_not_found', 'лид другой ячейки карточки не видит');
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(12))), 'action_denied',
+  'лид другой ячейки — замена проверяющего — видит карточку, но не возвращает');
+reset role;
+select is(t.st(4), 'In Progress', 'без права карточку не вернуть');
+select t.bot(6);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'ok', 'ответственная через бота возвращает свою карточку');
+reset role;
+select t.put(4, 'In Progress');
+select t.bot(4);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'web_only', 'лид через бота за ответственную не возвращает');
+select t.bot(2);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'web_only', 'PM проекта через бота не возвращает');
+select t.bot(1);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'card_not_found', 'Founder через бота карточки не видит');
+reset role;
+select t.put(4, 'New');
+select t.web(4);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'card_not_in_work', 'карточку в очереди в очередь не вернуть');
+reset role;
+select t.put(4, 'In Review');
+select t.web(4);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'card_not_in_work', 'карточку на ревью кнопкой не вернуть');
+reset role;
+-- «On hold» и отсутствие ответственного возврату не мешают.
+select t.put(8, 'In Progress');
+select t.put(5, 'In Progress');
+select t.web(4);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(8))), 'ok', 'карточку с «On hold» вернуть в очередь можно');
+select t.web(2);
+select is(t.move(5, 'New'), 'ok', 'карточку без ответственного вернуть в очередь можно');
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(1))), 'card_is_shell', 'объект со стадиями не вернуть');
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(9))), 'card_archived', 'карточку в архиве не вернуть');
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(11))), 'card_archived', 'стадию объекта в архиве не вернуть');
+reset role;
+select is(array[t.st(8), t.st(5)], array['New', 'New'], 'обе карточки вернулись в очередь');
+select t.logout();
+set local role anon;
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), '42501', 'без входа карточку не вернуть');
 reset role;
 
 -- ---------------------------------------------------------------------------------------------

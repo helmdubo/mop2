@@ -1,14 +1,14 @@
 -- PM через бота (с шага 2 role.bot_allowed у PM включён). Через бота действует только то, что бриф
 -- даёт PM в Discord: «On hold» и архив (permission.via_bot). Тест повторяет КАЖДУЮ запись, которую PM
 -- делает в вебе (справочники и проекты из 050_write_denials и политик шага 1, карточки шага 2, в том числе
--- «начать за ответственного» PM проекта и перетаскивание на доске из 20261128120000):
+-- «начать за ответственного», «вернуть в очередь» PM проекта и перетаскивание на доске из 20261128120000):
 -- через бота строка не меняется, затем в вебе та же запись проходит — значит, проверка не впустую.
 -- Тест строит свои выдуманные данные и не зависит от файла сидов (в CI он тоже загружен).
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(67);
+select plan(69);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -197,6 +197,8 @@ insert into public.pipeline_stage (pipeline_id, card_type_id, position) values
 insert into public.card_member (card_id, person_id, kind) values (t.k(4), t.pid(7), 'executor');
 -- PM 2 — PM проекта: за ответственного он начинает карточку только в вебе.
 update public.project set pm_person_id = t.pid(2) where id = t.proj();
+-- k04 в работе: её PM проекта возвращает в очередь.
+update public.card set status_id = t.status_id('In Progress') where id = t.k(4);
 
 create table t.write_case (
   key text primary key,
@@ -307,7 +309,10 @@ insert into t.write_case (key, ord, stmt, probe) values
     $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000005'$$),
   ('card_move', 290,
     $$select public.card_move('f7060000-0000-4000-8000-000000000006', (select id from public.status where name = 'In Progress'))$$,
-    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000006'$$);
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000006'$$),
+  ('card_requeue', 300,
+    $$select public.card_requeue('f7060000-0000-4000-8000-000000000004')$$,
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000004'$$);
 
 grant select, update on t.write_case to authenticated;
 
@@ -340,7 +345,7 @@ grant execute on function t.attempt_all(text) to authenticated;
 update t.write_case set baseline = t.peek(probe);
 select is((select count(*)::int from t.write_case where baseline is null), 0, 'у каждой записи есть что проверять');
 
--- 58 утверждений — строки двух запросов select ниже: каждый даёт по утверждению на каждую из 29 записей
+-- 60 утверждений — строки двух запросов select ниже: каждый даёт по утверждению на каждую из 30 записей
 
 -- Через бота: ни одна запись не прошла.
 select t.bot(2);
