@@ -1,13 +1,14 @@
 -- PM через бота (с шага 2 role.bot_allowed у PM включён). Через бота действует только то, что бриф
 -- даёт PM в Discord: «On hold» и архив (permission.via_bot). Тест повторяет КАЖДУЮ запись, которую PM
--- делает в вебе (справочники и проекты из 050_write_denials и политик шага 1, карточки шага 2):
+-- делает в вебе (справочники и проекты из 050_write_denials и политик шага 1, карточки шага 2, в том числе
+-- «начать за ответственного» PM проекта и перетаскивание на доске из 20261128120000):
 -- через бота строка не меняется, затем в вебе та же запись проходит — значит, проверка не впустую.
 -- Тест строит свои выдуманные данные и не зависит от файла сидов (в CI он тоже загружен).
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(63);
+select plan(67);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -194,6 +195,8 @@ insert into public.pipeline_stage (pipeline_id, card_type_id, position) values
   ('e7060000-0000-4000-8000-000000000061', 'e7060000-0000-4000-8000-000000000074', 10),
   ('e7060000-0000-4000-8000-000000000061', 'e7060000-0000-4000-8000-000000000075', 20);
 insert into public.card_member (card_id, person_id, kind) values (t.k(4), t.pid(7), 'executor');
+-- PM 2 — PM проекта: за ответственного он начинает карточку только в вебе.
+update public.project set pm_person_id = t.pid(2) where id = t.proj();
 
 create table t.write_case (
   key text primary key,
@@ -297,7 +300,14 @@ insert into t.write_case (key, ord, stmt, probe) values
     $$select count(*)::text from public.card_member where card_id = 'f7060000-0000-4000-8000-000000000002'$$),
   ('card_remove_member', 270,
     $$select public.card_remove_member('f7060000-0000-4000-8000-000000000004', 'b7060000-0000-4000-8000-000000000007')$$,
-    $$select count(*)::text from public.card_member where card_id = 'f7060000-0000-4000-8000-000000000004'$$);
+    $$select count(*)::text from public.card_member where card_id = 'f7060000-0000-4000-8000-000000000004'$$),
+  -- Начать за ответственного и перетащить на доске (PM проекта, 20261128120000).
+  ('card_take', 280,
+    $$select public.card_take('f7060000-0000-4000-8000-000000000005')$$,
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000005'$$),
+  ('card_move', 290,
+    $$select public.card_move('f7060000-0000-4000-8000-000000000006', (select id from public.status where name = 'In Progress'))$$,
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000006'$$);
 
 grant select, update on t.write_case to authenticated;
 
@@ -330,7 +340,7 @@ grant execute on function t.attempt_all(text) to authenticated;
 update t.write_case set baseline = t.peek(probe);
 select is((select count(*)::int from t.write_case where baseline is null), 0, 'у каждой записи есть что проверять');
 
--- 52 утверждения сверх строк select ниже (каждый из двух запросов ниже даёт по утверждению на каждую из 27 записей)
+-- 58 утверждений — строки двух запросов select ниже: каждый даёт по утверждению на каждую из 29 записей
 
 -- Через бота: ни одна запись не прошла.
 select t.bot(2);

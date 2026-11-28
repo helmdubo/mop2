@@ -14,6 +14,7 @@ export const CARD_RPC = {
   card_remove_member: ['p_card_id', 'p_person_id'],
   card_take: ['p_card_id'],
   card_set_status: ['p_card_id', 'p_status_id'],
+  card_move: ['p_card_id', 'p_status_id'],
   card_hold: ['p_card_id', 'p_reason'],
   card_release: ['p_card_id', 'p_reason'],
   card_archive: ['p_card_id'],
