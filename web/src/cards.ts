@@ -53,6 +53,18 @@ function byPosition<T extends { position: number; name: string }>(a: T, b: T): n
   return a.position - b.position || byName(a, b);
 }
 
+function byCodePoints(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Порядок столбцов внутри категории: position, затем название побайтно, затем id. Ровно этот порядок
+// берёт база, когда ищет самую отстающую стадию объекта (effective_status_id, миграция
+// 20261127130000: s.position, s.name collate "C", s.id), поэтому «самый левый столбец» на доске и в
+// базе один и тот же.
+export function compareStatuses(a: Status, b: Status): number {
+  return a.position - b.position || byCodePoints(a.name, b.name) || byCodePoints(a.id, b.id);
+}
+
 export function indexById<T extends { id: string }>(items: readonly T[]): Map<string, T> {
   return new Map(items.map((item) => [item.id, item]));
 }
@@ -96,7 +108,7 @@ export function boardGroups(statuses: readonly Status[], tiles: readonly Card[])
   const shown = statuses.filter((status) => !status.is_archived || used.has(status.id));
   return CATEGORY_ORDER.map((category) => ({
     category,
-    statuses: shown.filter((status) => status.category === category).sort(byPosition),
+    statuses: shown.filter((status) => status.category === category).sort(compareStatuses),
   })).filter((group) => group.statuses.length > 0);
 }
 
@@ -472,17 +484,27 @@ export function personOptions(
   return options;
 }
 
-// Читает все строки постранично (API отдаёт не больше 1000 за раз): страницы по pageSize, пока
-// не придёт неполная. Порядок строк задаёт запрос; страницы склеиваются по порядку.
+// Читает все строки постранично. Сервер может отдать меньше, чем просили (у API свой предел строк),
+// поэтому следующая страница начинается со смещения на число реально полученных строк, а чтение
+// заканчивается только на пустой странице. Строка, пришедшая второй раз (её переименовали между
+// запросами, и она сдвинулась в порядке), остаётся одна — по ключу keyOf, первая пришедшая.
 export async function readAllPages<T>(
   readPage: (from: number, to: number) => Promise<T[]>,
+  keyOf: (row: T) => unknown,
   pageSize = 1000,
 ): Promise<T[]> {
   const all: T[] = [];
-  for (let from = 0; ; from += pageSize) {
+  const seen = new Set<unknown>();
+  for (let from = 0; ; ) {
     const page = await readPage(from, from + pageSize - 1);
-    all.push(...page);
-    if (page.length < pageSize) return all;
+    if (page.length === 0) return all;
+    for (const row of page) {
+      const key = keyOf(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      all.push(row);
+    }
+    from += page.length;
   }
 }
 

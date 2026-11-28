@@ -193,34 +193,57 @@ describe('whether an object has stages', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('reading every card page by page', () => {
-  function reader(source, calls) {
+  // Сервер отдаёт строки с from по to, но не больше limit за раз (свой предел строк API).
+  function reader(source, calls, limit = Infinity) {
     return async (from, to) => {
       calls.push([from, to]);
-      return source.slice(from, to + 1);
+      return source.slice(from, Math.min(to + 1, from + limit));
     };
   }
+  const self = (row) => row;
   const source = Array.from({ length: 2500 }, (_, i) => i);
 
-  test('pages of 1000 are glued in order until a short page comes', async () => {
+  test('pages of 1000 are glued in order; reading stops on the empty page', async () => {
     const calls = [];
-    assert.deepEqual(await readAllPages(reader(source, calls), 1000), source);
+    assert.deepEqual(await readAllPages(reader(source, calls), self, 1000), source);
     assert.deepEqual(calls, [
       [0, 999],
       [1000, 1999],
       [2000, 2999],
+      [2500, 3499],
     ]);
   });
 
-  test('an exact multiple of the page size asks once more and stops on the empty page', async () => {
+  test('a server limit below the page size: next page starts after the rows really received', async () => {
     const calls = [];
-    const all = await readAllPages(reader(source.slice(0, 2000), calls), 1000);
-    assert.equal(all.length, 2000);
-    assert.equal(calls.length, 3);
+    assert.deepEqual(await readAllPages(reader(source, calls, 400), self, 1000), source);
+    assert.deepEqual(calls.slice(0, 3), [
+      [0, 999],
+      [400, 1399],
+      [800, 1799],
+    ]);
+    assert.equal(calls.length, 8);
   });
 
-  test('a small project is a single request', async () => {
+  test('a row that comes twice across a page border is kept once, the first time it came', async () => {
+    // Карточку b переименовали между запросами: она была последней на первой странице и пришла
+    // снова первой на второй.
+    const pages = [
+      [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+      [{ id: 'b', name: 'C (renamed)' }, { id: 'd', name: 'D' }],
+      [],
+    ];
+    const read = async (from) => pages[from / 2] ?? [];
+    const all = await readAllPages(read, (row) => row.id, 2);
+    assert.deepEqual(all.map((row) => row.id), ['a', 'b', 'd']);
+  });
+
+  test('a small project is one request and one empty page', async () => {
     const calls = [];
-    assert.deepEqual(await readAllPages(reader([1, 2], calls), 1000), [1, 2]);
-    assert.equal(calls.length, 1);
+    assert.deepEqual(await readAllPages(reader([1, 2], calls), self, 1000), [1, 2]);
+    assert.deepEqual(calls, [
+      [0, 999],
+      [2, 1001],
+    ]);
   });
 });

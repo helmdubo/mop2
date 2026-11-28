@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(34);
+select plan(40);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -255,33 +255,49 @@ select throws_ok(format($$delete from public.status_change where card_id = %L$$,
   'history_append_only', 'историю статусов не удалить');
 select throws_ok($$truncate public.status_change$$, '42501', 'history_append_only', 'историю статусов не очистить');
 
--- Статус объекта идёт за самой отстающей стадией не в архиве (решение Founder 2026-11-27,
--- миграция 20261127130000). Собственный статус объекта k01 — New.
+-- Объект стоит в столбце своей самой отстающей стадии не в архиве (решение Founder 2026-11-27,
+-- миграция 20261127130000). Порядок столбцов: категория, position, название, id. Собственный
+-- статус объекта k01 — New; при стадиях не в архиве он не участвует.
+-- Статусы этого файла: очередь New (10), «Карт Ждёт» (15, как Ready в сценарии 004); работа
+-- In Progress (20), «Карт Полировка» (25), «Карт Старый» (26, в архиве справочника); ревью
+-- In Review (30), «Карт У клиента» (35); готово Done (40).
 create function t.eff(n int) returns text language sql
-  as $$ select s.category from public.card c join public.status s on s.id = public.effective_status_id(c) where c.id = t.k(n) $$;
+  as $$ select s.name from public.card c join public.status s on s.id = public.effective_status_id(c) where c.id = t.k(n) $$;
 -- Пример Founder: ref/blockout (k03) — Done, lod00 (k02) — In Progress, set dressing (k04) — New.
 update public.card set status_id = t.status_id('Done') where id = t.k(3);
 update public.card set status_id = t.status_id('In Progress') where id = t.k(2);
 update public.card set status_id = t.status_id('New') where id = t.k(4);
-select is((select public.effective_status_id(c) from public.card c where c.id = t.k(1)), t.status_id('New'),
-  'одна стадия ещё в очереди — объект в очереди, в своём статусе New (пример Founder)');
-update public.card set status_id = t.status_id('In Review') where id = t.k(4);
-select is(t.eff(1), 'work', 'все стадии начаты, одна ещё в работе (работа, ревью, готово) — объект «в работе»');
-update public.card set status_id = t.status_id('In Review') where id = t.k(2);
-select is(t.eff(1), 'review', 'все стадии на ревью или готовы — объект «на ревью»');
-update public.card set status_id = t.status_id('Done') where id in (t.k(2), t.k(4));
-select is(t.eff(1), 'done', 'все стадии готовы — объект готов');
+select is(t.eff(1), 'New', 'одна стадия ещё в New — объект в New (пример Founder)');
+-- Два столбца очереди.
+update public.card set status_id = t.status_id('Карт Ждёт') where id in (t.k(2), t.k(3), t.k(4));
+select is(t.eff(1), 'Карт Ждёт', 'все стадии во втором столбце очереди — объект там же, а не в своём New');
+update public.card set status_id = t.status_id('New') where id = t.k(4);
+select is(t.eff(1), 'New', 'одна стадия осталась в New — объект в New');
+-- Два столбца работы.
 update public.card set status_id = t.status_id('In Progress') where id = t.k(2);
-select is(t.eff(1), 'work', 'одна стадия вернулась из «готово» в работу — объект снова «в работе»');
+update public.card set status_id = t.status_id('Карт Полировка') where id in (t.k(3), t.k(4));
+select is(t.eff(1), 'In Progress', 'стадии в двух столбцах работы — объект в левом из них');
+update public.card set status_id = t.status_id('Карт Полировка') where id = t.k(2);
+select is(t.eff(1), 'Карт Полировка', 'все стадии во втором столбце работы — объект там же');
+-- Работа, ревью, готово.
+update public.card set status_id = t.status_id('In Review') where id = t.k(3);
+update public.card set status_id = t.status_id('Done') where id = t.k(4);
+select is(t.eff(1), 'Карт Полировка', 'все стадии начаты, одна ещё в работе — объект в её столбце');
+update public.card set status_id = t.status_id('Карт У клиента') where id = t.k(2);
+select is(t.eff(1), 'In Review', 'все на ревью или готовы — объект в самом левом столбце ревью среди стадий');
+update public.card set status_id = t.status_id('Done') where id in (t.k(2), t.k(3));
+select is(t.eff(1), 'Done', 'все стадии готовы — объект готов');
+update public.card set status_id = t.status_id('In Progress') where id = t.k(2);
+select is(t.eff(1), 'In Progress', 'одна стадия вернулась из «готово» в работу — объект снова в работе');
+update public.card set status_id = t.status_id('Карт Старый') where id = t.k(2);
+select is(t.eff(1), 'Карт Старый', 'стадия в статусе из архива справочника — объект показывает этот статус как есть');
 update public.card set status_id = t.status_id('Done') where id = t.k(2);
 update public.card set status_id = t.status_id('New') where id = t.k(4);
 update public.card set is_archived = true where id = t.k(4);
-select is(t.eff(1), 'done', 'стадия в архиве в очереди в расчёт не идёт');
+select is(t.eff(1), 'Done', 'стадия в архиве в очереди в расчёт не идёт');
 update public.card set status_id = t.status_id('New') where id in (t.k(2), t.k(3));
-select is((select public.effective_status_id(c) from public.card c where c.id = t.k(1)), t.status_id('New'),
-  'стадии не начаты — у объекта остаётся его статус очереди');
-select is((select public.effective_status_id(c) from public.card c where c.id = t.k(5)), t.status_id('New'),
-  'у карточки без стадий статус — её собственный');
+select is(t.eff(1), 'New', 'стадии не начаты — объект в New');
+select is(t.eff(5), 'New', 'у карточки без стадий статус — её собственный');
 select t.web(6);
 select is((select public.effective_status_id(c) from public.card c where c.id = t.k(1)), t.status_id('New'),
   'художник видит выведенный статус объекта над своей стадией');
@@ -289,6 +305,9 @@ select t.web(9);
 select is(public.effective_status_id(jsonb_populate_record(null::public.card, jsonb_build_object('id', t.k(1))))::text, null::text,
   'тот, кто объект не видит, выведенного статуса не получает');
 reset role;
+update public.card set status_id = t.status_id('Done') where id in (t.k(2), t.k(3));
+update public.card set is_archived = true where id in (t.k(2), t.k(3));
+select is(t.eff(1), 'New', 'все стадии в архиве — у объекта его собственный статус');
 
 -- Карточка в архиве: действия со статусом — отказ.
 select t.bot(8);
