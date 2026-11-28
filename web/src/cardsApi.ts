@@ -31,19 +31,21 @@ async function call<N extends CardRpcName>(name: N, args: CardRpcArgs<N>): Promi
 // Чтение
 // ---------------------------------------------------------------------------------------------
 
-// Все видимые карточки проекта. API отдаёт не больше 1000 строк за запрос, поэтому читаем
-// страницами в стабильном порядке (название, затем id), пока не придёт неполная страница.
+// Все видимые карточки проекта. API отдаёт ограниченное число строк за запрос, поэтому читаем
+// страницами в стабильном порядке (название, затем id) до пустой страницы; повтор строки — по id.
 export function listProjectCards(projectId: string): Promise<Card[]> {
-  return readAllPages((from, to) =>
-    rows<Card>(
-      supabase
-        .from('card')
-        .select(CARD_SELECT)
-        .eq('project_id', projectId)
-        .order('name')
-        .order('id')
-        .range(from, to),
-    ),
+  return readAllPages(
+    (from, to) =>
+      rows<Card>(
+        supabase
+          .from('card')
+          .select(CARD_SELECT)
+          .eq('project_id', projectId)
+          .order('name')
+          .order('id')
+          .range(from, to),
+      ),
+    (card) => card.id,
   );
 }
 

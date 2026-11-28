@@ -5,8 +5,18 @@ import { cards } from './load.mjs';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { NO_FILTERS, boardGroups, boardRows, boardTiles, columnCount, indexById, seesAllCards, stageCount, tileOrder } =
-  cards;
+const {
+  NO_FILTERS,
+  boardGroups,
+  boardRows,
+  boardTiles,
+  columnCount,
+  compareStatuses,
+  indexById,
+  seesAllCards,
+  stageCount,
+  tileOrder,
+} = cards;
 
 const status = (id, category, position) => ({ id, name: id, category, position, is_archived: false });
 const STATUSES = [
@@ -119,6 +129,23 @@ describe('board: every card is a tile', () => {
     assert.equal(columnCount(all, 'In Progress'), 2);
     assert.equal(columnCount(all, 'In Review'), 1);
     assert.equal(columnCount(all, 'Done'), 1);
+  });
+});
+
+describe('board: column order is the one the database uses for the slowest stage', () => {
+  test('inside a category: position, then name by code points (as collate "C"), then id', () => {
+    const list = [
+      { ...status('x3', 'queue', 15), name: 'alpha' },
+      { ...status('x2', 'queue', 15), name: 'Beta' },
+      { ...status('x1', 'queue', 15), name: 'Beta' },
+      status('New', 'queue', 10),
+      { ...status('Old', 'queue', 12), is_archived: true },
+    ];
+    const tile = card('t', { status_id: 'Old' });
+    const [queue] = boardGroups(list, [tile]);
+    // Заглавная B раньше строчной a, как в базе; статус в архиве — на своём месте по position.
+    assert.deepEqual(queue.statuses.map((s) => s.id), ['New', 'Old', 'x1', 'x2', 'x3']);
+    assert.equal(compareStatuses(list[1], list[2]) > 0, true);
   });
 });
 

@@ -1,14 +1,21 @@
--- Шаг 2, часть B: статус объекта со стадиями идёт за самой отстающей стадией (решение Founder
+-- Шаг 2, часть B: объект со стадиями стоит в столбце своей самой отстающей стадии (решение Founder
 -- 2026-11-27: «когда все подстадии закрепляются на какой-то стадии, то родительская идёт вслед за
 -- ними»; «если хоть одна карточка вернулась на прошлый этап, то и родительская должна переместиться
 -- на этот этап»). Пример: ref/blockout — Done, lod00 — In Progress, lods/cls — New → объект в New.
 --
--- До этой миграции (20261127100100_cards.sql) объект был «в работе», как только начата хоть одна
--- стадия. Теперь выведенная категория — категория самой отстающей стадии не в архиве:
--- хоть одна в очереди — Очередь; все начаты, хоть одна в работе — Работа; все на ревью или готовы —
--- Ревью; все готовы — Готово. Остальное прежнее: совпала с категорией собственного статуса объекта —
--- показывается его статус, иначе первый статус выведенной категории; у карточки без стадий (или
--- когда все стадии в архиве) — собственный статус. О карточке, которую человек не видит, — null.
+-- До этой миграции (20261127100100_cards.sql) статус выводился по категориям: объект был «в работе»,
+-- как только начата хоть одна стадия, и внутри категории оставался в своём статусе. Теперь правило
+-- по столбцам: выведенный статус объекта — статус его самой отстающей стадии не в архиве.
+--
+-- Порядок столбцов слева направо — тот же, что у доски в вебе (web/src/cards.ts, compareStatuses):
+-- категория (queue, work, review, done), затем position, затем название побайтно (collate "C"),
+-- затем id. Статусы в архиве справочника в этом порядке не выделяются, как и на доске.
+--
+-- Стадия в статусе, который убран в архив справочника: объект показывает этот статус как есть и
+-- стоит там же, где стадия (доска показывает столбец статуса в архиве, пока на нём есть плитка).
+--
+-- Собственный статус объекта со стадиями не участвует. У объекта без стадий или со всеми стадиями
+-- в архиве — собственный статус. О карточке, которую человек не видит, — null.
 --
 -- Подпись, тип ответа и права те же: веб и бот читают поле так же до и после миграции.
 
@@ -20,36 +27,24 @@ security definer
 set search_path = ''
 as $$
   with self as (
-    select x.id, x.status_id, s.category
+    select x.status_id
     from public.card x
-    join public.status s on s.id = x.status_id
     where x.id = c.id and private.card_visible(x.id)
   ),
-  stages as (
-    select case s.category when 'queue' then 0 when 'work' then 1 when 'review' then 2 else 3 end as rank
+  slowest as (
+    select ch.status_id
     from public.card ch
     join public.status s on s.id = ch.status_id
     where ch.parent_id = c.id and not ch.is_archived
-  ),
-  derived as (
-    select case (select min(rank) from stages)
-      when 0 then 'queue'
-      when 1 then 'work'
-      when 2 then 'review'
-      when 3 then 'done'
-    end as category
+    order by
+      case s.category when 'queue' then 0 when 'work' then 1 when 'review' then 2 else 3 end,
+      s.position,
+      s.name collate "C",
+      s.id
+    limit 1
   )
-  select case
-    when d.category is null or d.category = self.category then self.status_id
-    else (
-      select s.id from public.status s
-      where s.category = d.category
-      order by s.is_archived, s.position, s.id
-      limit 1
-    )
-  end
+  select coalesce((select slowest.status_id from slowest), self.status_id)
   from self
-  cross join derived d
 $$;
 
 -- create or replace сохраняет права, но повторяем их явно, как в 20261127100100_cards.sql.
