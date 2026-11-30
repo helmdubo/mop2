@@ -8,7 +8,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(113);
+select plan(117);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -501,6 +501,22 @@ select is(t.move(7, 'In Progress'), 'assignee_not_in_cell', '… и PM тоже'
 reset role;
 select is(array[t.st(1), t.st(5), t.st(6), t.st(7), t.st(8), t.st(9), t.st(11)],
   array['New', 'New', 'New', 'New', 'Мув Ждёт', 'New', 'New'], 'особые карточки в работу не ушли');
+
+-- Постоянная карточка (часть C, card.is_standing): у неё никогда нет ответственного, поэтому за
+-- ответственного её не начать — тот же понятный отказ card_no_assignee. Вернуть в очередь можно:
+-- ответственный для возврата не нужен.
+insert into public.card (id, project_id, lane_id, card_type_id, name, status_id, is_standing)
+values (t.k(13), t.proj(1), t.lane(1), t.type_id('Ретро'), 'k13', t.status_id('New'), true);
+select t.web(2);
+select is(t.take(13), 'card_no_assignee', 'постоянную карточку PM проекта в работу не берёт: у неё нет ответственного');
+select t.web(1);
+select is(t.move(13, 'In Progress'), 'card_no_assignee', 'постоянную карточку Founder в работу не перетаскивает');
+reset role;
+select t.put(13, 'In Progress');
+select t.web(3);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(13))), 'ok', 'постоянную карточку из работы вернуть в очередь можно');
+reset role;
+select is(t.st(13), 'New', 'постоянная карточка снова в очереди');
 
 select * from finish();
 rollback;

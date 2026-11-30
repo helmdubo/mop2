@@ -220,6 +220,32 @@ describe('миграции базовой ветки', () => {
     assert.match(result.out, /ветка отстала/);
   });
 
+  // Ветка отстала, и в неё вливают main: до коммита слияния новой миграции main нет в HEAD, но она
+  // есть в индексе и в рабочей папке. Так проверку зовёт хук перед коммитом слияния.
+  function mergingMain() {
+    const repo = makeFeatureRepo();
+    write(repo, 'supabase/migrations/20261206000000_add_tasks.sql');
+    commitAll(repo, 'branch work');
+    git(repo, 'checkout', '-q', 'main');
+    write(repo, 'supabase/migrations/20261205000000_add_hours.sql');
+    commitAll(repo, 'main moved on');
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+    git(repo, 'checkout', '-q', 'feature/x');
+    git(repo, 'merge', '-q', '--no-ff', '--no-commit', 'main');
+    return repo;
+  }
+
+  test('проходит: слияние main в отставшую ветку до коммита', () => {
+    assertPass(mergingMain());
+  });
+
+  test('падает: при слиянии миграцию из main правят в индексе', () => {
+    const repo = mergingMain();
+    write(repo, 'supabase/migrations/20261205000000_add_hours.sql', 'select 2;\n');
+    git(repo, 'add', '-A');
+    assertFail(repo, /Изменены миграции[\s\S]*add_hours/);
+  });
+
   // Прямая отправка в main: в CI origin/main совпадает с HEAD, база — коммит до отправки.
   function pushedToMain() {
     const repo = makeRepo();
