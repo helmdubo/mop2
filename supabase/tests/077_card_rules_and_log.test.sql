@@ -175,8 +175,9 @@ values
 -- Действия матрицы прав: ключи, канал и стартовые галочки.
 select is((select array_agg(key || ':' || via_bot order by position) from public.permission),
   array['edit_dictionaries:false', 'manage_projects:false', 'create_cards:false', 'distribute_cards:false',
-        'assign_cards:false', 'hold_cards:true', 'archive_cards:true'],
-  'семь действий; через бота работают только «On hold» и архив');
+        'assign_cards:false', 'hold_cards:true', 'archive_cards:true',
+        'log_time_web:false', 'edit_project_time:true'],
+  'девять действий (с частью C — время); через бота работают «On hold», архив и правка времени проекта');
 select is(
   (select string_agg(format('%s=%s', q.permission_key, q.roles), ' ' order by q.permission_key)
    from (select permission_key, string_agg(role_key, ',' order by role_key) as roles
