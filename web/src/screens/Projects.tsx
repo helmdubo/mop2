@@ -1,5 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { createLane, createProject, listLanes, listProjects, updateLane, updateProject } from '../api';
+import {
+  createLane,
+  createProject,
+  listAssignments,
+  listLanes,
+  listPersons,
+  listProjects,
+  updateLane,
+  updateProject,
+} from '../api';
+import { pmCandidates } from '../cards';
+import { setProjectPm } from '../cardsApi';
 import { useAction, useLoad } from '../hooks';
 import { t } from '../i18n';
 import { PROJECT_KINDS, projectKindLabel } from '../labels';
@@ -19,13 +30,18 @@ import {
 } from '../ui';
 
 async function loadProjects() {
-  const [projects, lanes] = await Promise.all([listProjects(), listLanes()]);
-  return { projects, lanes };
+  const [projects, lanes, persons, assignments] = await Promise.all([
+    listProjects(),
+    listLanes(),
+    listPersons(),
+    listAssignments(),
+  ]);
+  return { projects, lanes, persons, assignments };
 }
 
 type ProjectsData = Awaited<ReturnType<typeof loadProjects>>;
 
-export function ProjectsScreen({ canEdit }: { canEdit: boolean }) {
+export function ProjectsScreen({ canEdit, isFounder }: { canEdit: boolean; isFounder: boolean }) {
   const projects = useLoad(loadProjects);
   const [adding, setAdding] = useState(false);
   return (
@@ -42,7 +58,7 @@ export function ProjectsScreen({ canEdit }: { canEdit: boolean }) {
     >
       {!canEdit && <p className="notice">{t('common.readOnly')}</p>}
       <LoadState data={projects.data} error={projects.error}>
-        {(data) => <ProjectsList canEdit={canEdit} data={data} reload={projects.reload} />}
+        {(data) => <ProjectsList canEdit={canEdit} isFounder={isFounder} data={data} reload={projects.reload} />}
       </LoadState>
       {adding && (
         <AddProjectDrawer
@@ -94,7 +110,17 @@ function AddProjectDrawer({ onCancel, onDone }: { onCancel: () => void; onDone: 
   );
 }
 
-function ProjectsList({ canEdit, data, reload }: { canEdit: boolean; data: ProjectsData; reload: () => void }) {
+function ProjectsList({
+  canEdit,
+  isFounder,
+  data,
+  reload,
+}: {
+  canEdit: boolean;
+  isFounder: boolean;
+  data: ProjectsData;
+  reload: () => void;
+}) {
   const [showArchived, setShowArchived] = useState(false);
   const projects = data.projects.filter((project) => showArchived || !project.is_archived);
 
@@ -108,6 +134,8 @@ function ProjectsList({ canEdit, data, reload }: { canEdit: boolean; data: Proje
         <ProjectBlock
           key={project.id}
           canEdit={canEdit}
+          isFounder={isFounder}
+          data={data}
           project={project}
           lanes={data.lanes.filter((lane) => lane.project_id === project.id && (showArchived || !lane.is_archived))}
           allLanes={data.lanes.filter((lane) => lane.project_id === project.id)}
@@ -120,12 +148,16 @@ function ProjectsList({ canEdit, data, reload }: { canEdit: boolean; data: Proje
 
 function ProjectBlock({
   canEdit,
+  isFounder,
+  data,
   project,
   lanes,
   allLanes,
   reload,
 }: {
   canEdit: boolean;
+  isFounder: boolean;
+  data: ProjectsData;
   project: Project;
   lanes: Lane[];
   allLanes: Lane[];
@@ -191,6 +223,7 @@ function ProjectBlock({
       }
     >
       <ErrorText error={action.error} />
+      <ProjectPm isFounder={isFounder} data={data} project={project} reload={reload} />
       {lanes.length === 0 ? (
         <p className="muted">{t('projects.lanesEmpty')}</p>
       ) : (
@@ -251,5 +284,63 @@ function ProjectBlock({
         </form>
       )}
     </Block>
+  );
+}
+
+// PM проекта: видят все, ставит и снимает только Founder (функция project_set_pm).
+function ProjectPm({
+  isFounder,
+  data,
+  project,
+  reload,
+}: {
+  isFounder: boolean;
+  data: ProjectsData;
+  project: Project;
+  reload: () => void;
+}) {
+  const action = useAction();
+  const current = project.pm_person_id ?? '';
+  const [pmId, setPmId] = useState(current);
+  const name = data.persons.find((person) => person.id === current)?.display_name;
+
+  if (!isFounder) {
+    return (
+      <p>
+        <span className="muted">{t('projects.pm')}: </span>
+        {name ?? t('projects.pmNotSet')}
+      </p>
+    );
+  }
+
+  const candidates = pmCandidates(data.persons, data.assignments);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => setProjectPm(project.id, pmId || null))) reload();
+  }
+
+  return (
+    <>
+      <form className="inline-form" onSubmit={submit}>
+        <label className="inline-label">
+          <span className="muted">{t('projects.pm')}</span>
+          <select value={pmId} onChange={(event) => setPmId(event.target.value)}>
+            <option value="">{t('projects.pmNotSet')}</option>
+            {current && !candidates.some((person) => person.id === current) && (
+              <option value={current}>{name ?? t('common.dash')}</option>
+            )}
+            {candidates.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.display_name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" className="small" disabled={action.busy || pmId === current}>
+          {t('common.save')}
+        </button>
+      </form>
+      <ErrorText error={action.error} />
+    </>
   );
 }

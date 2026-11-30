@@ -839,6 +839,325 @@ label.inline-label {
 }
 
 /* =============================================================================================
+   Work: переключатель вида, фильтры, доска, дерево, панель карточки
+   ============================================================================================= */
+.view-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.view-switch a {
+  padding: 3px 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.view-switch a + a {
+  border-left: 1px solid var(--line);
+}
+
+.view-switch a.active {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.toolbar.filters {
+  align-items: flex-end;
+}
+
+.filter select {
+  min-width: 140px;
+}
+
+.board-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+/* Доска шире области страницы: прокручивается внутри своей рамки. */
+.main > .page {
+  max-width: none;
+}
+
+.main > .page > :not(.board-scroll, .drawer-layer) {
+  max-width: 1152px;
+}
+
+.board {
+  min-width: max-content;
+}
+
+.board-grid {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.board-head {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  row-gap: 2px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.board-category {
+  border-bottom: 1px solid var(--line);
+}
+
+.board-status {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.board-lane {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.board-lane:last-child {
+  border-bottom: none;
+}
+
+.board-lane-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+}
+
+.board-lane-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.board-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.tile {
+  height: auto;
+  padding: 8px 10px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  text-align: left;
+  white-space: normal;
+  background: var(--surface);
+}
+
+.tile-top {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.tile-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tile-person {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Плитка объекта со стадиями: отличается от плитки стадии с первого взгляда — кромка цветом
+   акцента слева и фон выделения. */
+.tile.tile-object {
+  border-left: 3px solid var(--accent);
+  background: var(--selected);
+}
+
+.tile-count {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.tile.dimmed.tile-object {
+  border-left-color: var(--muted);
+}
+
+/* Название стадии или типа на плитке: как в справочнике (lod00, ref/blockout), без заглавных. */
+.badge {
+  padding: 0 6px;
+  border-radius: var(--radius);
+  font-size: 11px;
+  white-space: nowrap;
+  background: var(--neutral-bg);
+  color: var(--neutral-ink);
+}
+
+.tree-table thead th.stage-col {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.tile.dimmed .tile-title {
+  color: var(--muted);
+}
+
+.tree-table td {
+  white-space: nowrap;
+}
+
+.tree-name {
+  font-size: 13px;
+  margin-right: 8px;
+}
+
+.tree-cell {
+  display: block;
+  height: auto;
+  padding: 2px 6px;
+  margin: 0 0 4px -6px;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+.tree-cell.dimmed {
+  color: var(--muted);
+}
+
+.tree-status {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tree-status .tag {
+  align-self: flex-start;
+}
+
+.drawer.wide {
+  width: 480px;
+}
+
+.card-panel {
+  gap: 14px;
+}
+
+.card-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card-panel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.card-panel .facts {
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+
+.card-section {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.card-section h3 {
+  font-weight: 400;
+}
+
+.card-list {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.card-list li {
+  margin: 2px 0;
+}
+
+.card-list .tag {
+  margin-left: 6px;
+}
+
+.card-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.card-history li {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.card-actions {
+  align-items: stretch;
+}
+
+.action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.action-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-controls input:not([type='checkbox']),
+.action-controls select {
+  flex: 1 1 160px;
+}
+
+.action-controls .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.action-row .error {
+  margin: 0;
+}
+
+.stage-choice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* =============================================================================================
    Узкий экран: меню сворачивается в верхнюю полосу
    ============================================================================================= */
 @media (max-width: 899px) {
@@ -890,9 +1209,15 @@ label.inline-label {
     margin-bottom: 6px;
   }
 
-  .drawer {
+  .drawer,
+  .drawer.wide {
     width: 100%;
     border-left: none;
+  }
+
+  .card-history li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 
   .add-row input {

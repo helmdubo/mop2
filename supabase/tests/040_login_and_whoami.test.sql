@@ -161,7 +161,8 @@ reset role;
 
 select t.login('a4000000-0000-4000-8000-000000000002');
 select is((public.whoami() ->> 'is_staff')::boolean, true, 'художник — сотрудник с доступом');
-select is((public.whoami() ->> 'web_access')::boolean, false, 'но веб художнику закрыт: его работа в Discord');
+select is((public.whoami() ->> 'web_access')::boolean, true,
+  'веб художнику открыт (с шага 2: его карточки на просмотр, действия — в Discord)');
 select is((public.whoami() -> 'permissions'), '[]'::jsonb, 'у художника нет действий со справочниками');
 reset role;
 

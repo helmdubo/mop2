@@ -111,11 +111,14 @@ export function Drawer({
   title,
   onClose,
   busy = false,
+  wide = false,
   children,
 }: {
   title: string;
   onClose: () => void;
   busy?: boolean;
+  // Широкая панель — для карточки, где много разделов.
+  wide?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -131,7 +134,7 @@ export function Drawer({
   return (
     <div className="drawer-layer">
       <div className="drawer-backdrop" aria-hidden="true" />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <aside className={wide ? 'drawer wide' : 'drawer'} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="drawer-head">
           <h2 id={titleId}>{title}</h2>
           <button
