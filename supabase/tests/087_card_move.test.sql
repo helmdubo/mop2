@@ -8,7 +8,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(117);
+select plan(121);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -517,6 +517,34 @@ select t.web(3);
 select is(t.try(format($$select public.card_requeue(%L)$$, t.k(13))), 'ok', 'постоянную карточку из работы вернуть в очередь можно');
 reset role;
 select is(t.st(13), 'New', 'постоянная карточка снова в очереди');
+
+-- Записанные часы при возврате в очередь остаются на карточке (решение Founder 2026-11-28):
+-- ответственная пишет время через бота, лид возвращает карточку в очередь.
+select t.put(4, 'In Progress');
+select t.bot(6);
+select is(t.try(format($$select public.time_log(%L, '1h 30m', 'Мув моделинг')$$, t.k(4))), 'ok',
+  'ответственная записала время на свою карточку');
+select t.web(4);
+select is(t.try(format($$select public.card_requeue(%L)$$, t.k(4))), 'ok', 'лид вернул карточку с записанным временем в очередь');
+reset role;
+select is(
+  (select array_agg(array[e.minutes::text, e.is_voided::text]) from public.time_entry e where e.card_id = t.k(4)),
+  array[array['90', 'false']],
+  'запись времени на месте: та же карточка, те же 90 минут, не отменена');
+
+-- Помощники «начать» и «вернуть» вызываются только из функций карточек: через API их не вызвать.
+select ok(
+  not has_function_privilege('authenticated', 'private.start_card(public.card, uuid)', 'execute')
+  and not has_function_privilege('anon', 'private.start_card(public.card, uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'private.requeue_card(public.card, uuid)', 'execute')
+  and not has_function_privilege('anon', 'private.requeue_card(public.card, uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'private.start_right(public.card)', 'execute')
+  and not has_function_privilege('anon', 'private.start_right(public.card)', 'execute')
+  and not has_function_privilege('authenticated', 'private.require_start_right(public.card)', 'execute')
+  and not has_function_privilege('anon', 'private.require_start_right(public.card)', 'execute')
+  and not has_function_privilege('authenticated', 'private.is_project_pm(uuid)', 'execute')
+  and not has_function_privilege('anon', 'private.is_project_pm(uuid)', 'execute'),
+  'помощники start_card, requeue_card, start_right, require_start_right, is_project_pm недоступны пользователям API');
 
 select * from finish();
 rollback;
