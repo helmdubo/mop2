@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { fetchWhoAmI, getSession, onAuthChange, signOut } from './api';
+import { isArtistOnly } from './cards';
 import { useAction, useHashPath, useLoad } from './hooks';
 import { t, type MessageKey } from './i18n';
 import { roleLabel } from './labels';
@@ -14,6 +15,7 @@ import { PermissionsScreen } from './screens/Permissions';
 import { PipelinesScreen } from './screens/Pipelines';
 import { ProjectsScreen } from './screens/Projects';
 import { StatusesScreen } from './screens/Statuses';
+import { WorkScreen } from './screens/Work';
 import type { StaffMe } from './types';
 import { ErrorText, Loading, TestBanner } from './ui';
 
@@ -136,7 +138,7 @@ function SignedIn({ email }: { email: string }) {
   if (!me.web_access) {
     return (
       <Gate email={email}>
-        <p>{t('gate.artist')}</p>
+        <p>{t('gate.noWeb')}</p>
       </Gate>
     );
   }
@@ -146,6 +148,8 @@ function SignedIn({ email }: { email: string }) {
 
 type RouteKey =
   | 'me'
+  | 'board'
+  | 'tree'
   | 'people'
   | 'cells'
   | 'projects'
@@ -155,10 +159,19 @@ type RouteKey =
   | 'permissions'
   | 'history';
 
-type NavItem = { key: RouteKey; label: MessageKey; founderOnly?: boolean };
+// founderOnly — пункт только для Founder; forArtist — пункт, который видит и художник (ему веб
+// открыт только для его карточек). Доступ к данным всё равно решает база.
+type NavItem = { key: RouteKey; label: MessageKey; founderOnly?: boolean; forArtist?: boolean };
 
 const NAV: { group: MessageKey | null; items: NavItem[] }[] = [
-  { group: null, items: [{ key: 'me', label: 'nav.me' }] },
+  { group: null, items: [{ key: 'me', label: 'nav.me', forArtist: true }] },
+  {
+    group: 'nav.group.work',
+    items: [
+      { key: 'board', label: 'nav.board', forArtist: true },
+      { key: 'tree', label: 'nav.tree', forArtist: true },
+    ],
+  },
   {
     group: 'nav.group.team',
     items: [
@@ -213,9 +226,12 @@ function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void
     if (legacy) window.location.replace(`#${legacy}`);
   }, [legacy]);
 
+  const artistOnly = isArtistOnly(me);
   const groups = NAV.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.founderOnly || me.is_founder),
+    items: group.items.filter(
+      (item) => (!item.founderOnly || me.is_founder) && (!artistOnly || item.forArtist === true),
+    ),
   })).filter((group) => group.items.length > 0);
   const allowed = groups.flatMap((group) => group.items);
   const current = allowed.find((item) => item.key === path[0]) ?? allowed[0];
@@ -225,6 +241,12 @@ function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void
 
   let screen: ReactNode;
   switch (current?.key) {
+    case 'board':
+      screen = <WorkScreen me={me} view="board" />;
+      break;
+    case 'tree':
+      screen = <WorkScreen me={me} view="tree" />;
+      break;
     case 'people':
       screen = <PeopleScreen me={me} refreshMe={refreshMe} selectedId={sub[0] ?? null} />;
       break;
@@ -232,7 +254,7 @@ function Shell({ me, refreshMe, whoError }: { me: StaffMe; refreshMe: () => void
       screen = <CellsScreen me={me} />;
       break;
     case 'projects':
-      screen = <ProjectsScreen canEdit={canEdit} />;
+      screen = <ProjectsScreen canEdit={canEdit} isFounder={me.is_founder} />;
       break;
     case 'statuses':
       screen = <StatusesScreen canEdit={canEdit} />;
