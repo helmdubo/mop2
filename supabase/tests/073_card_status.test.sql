@@ -194,11 +194,14 @@ select t.bot(6);
 select is(t.try(format($$select public.card_take(%L)$$, t.k(2))), 'card_not_in_queue', 'начатую карточку второй раз не взять');
 select t.bot(7);
 select is(t.try(format($$select public.card_take(%L)$$, t.k(2))), 'card_not_found', 'чужую карточку художник не видит и не берёт');
-select t.web(4);
-select is(t.try(format($$select public.card_take(%L)$$, t.k(3))), 'action_denied',
-  'лид ячейки за ответственного в работу не берёт');
+-- За ответственного карточку начинают лид её ячейки и PM её проекта, только в вебе (миграция
+-- 20261128120000, подробно — 087_card_move).
+select t.bot(4);
+select is(t.try(format($$select public.card_take(%L)$$, t.k(3))), 'web_only',
+  'лид ячейки через бота за ответственного в работу не берёт: только в вебе');
 select t.web(2);
-select is(t.try(format($$select public.card_take(%L)$$, t.k(3))), 'action_denied', 'PM за ответственного в работу не берёт');
+select is(t.try(format($$select public.card_take(%L)$$, t.k(3))), 'action_denied',
+  'PM, не поставленный на проект, за ответственного в работу не берёт');
 select public.card_hold(t.k(3), 'ждём клиента');
 select t.web(7);
 select is(t.try(format($$select public.card_take(%L)$$, t.k(3))), 'card_on_hold', 'карточку с «On hold» в работу не взять');

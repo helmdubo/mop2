@@ -51,8 +51,14 @@ export function CardPanel({
   const hasStages = objectHasStages(card, cards);
   const ownStatus = data.statuses.find((status) => status.id === card.status_id);
   const shown = data.statuses.find((status) => status.id === shownStatusId(card));
-  const rights = cardRights(me, card, { parent, kind, category: ownStatus?.category ?? null, hasStages });
   const project = data.projects.find((item) => item.id === card.project_id);
+  const rights = cardRights(me, card, {
+    parent,
+    kind,
+    category: ownStatus?.category ?? null,
+    hasStages,
+    projectPmId: project?.pm_person_id ?? null,
+  });
   const lane = data.lanes.find((item) => item.id === card.lane_id);
   const pipelineId = card.pipeline_id ?? parent?.pipeline_id ?? null;
   const pipeline = data.pipelines.find((item) => item.id === pipelineId);
@@ -167,6 +173,7 @@ export function CardPanel({
         <CardActions
           card={card}
           data={data}
+          meId={me.person?.id ?? null}
           rights={rights}
           members={members}
           ownStatus={ownStatus ?? null}

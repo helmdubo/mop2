@@ -151,14 +151,18 @@ describe('a person with two roles gets the buttons the database allows', () => {
 
   test('responsible but not in the card cell (moved to another cell): no take, no status', () => {
     const elsewhere = { ...own, cell_id: 'south' };
-    assert.equal(cardRights(tlArtist, elsewhere, CTX).take, false);
+    assert.equal(cardRights(pmArtist, elsewhere, CTX).take, false);
+    assert.equal(cardRights(pmArtist, elsewhere, CTX).setStatus, false);
+    // Team Lead начинает любую карточку за ответственного (решение Founder 2026-11-28), но статус
+    // внутри категории не меняет.
+    assert.equal(cardRights(tlArtist, elsewhere, CTX).take, true);
     assert.equal(cardRights(tlArtist, elsewhere, CTX).setStatus, false);
   });
 
   test('not the responsible person: no take and no status, unless lead of the cell', () => {
     const others = { ...own, assignee_id: 'bob' };
-    assert.equal(cardRights(tlArtist, others, CTX).take, false);
-    assert.equal(cardRights(tlArtist, others, CTX).setStatus, false);
+    assert.equal(cardRights(pmArtist, others, CTX).take, false);
+    assert.equal(cardRights(pmArtist, others, CTX).setStatus, false);
     assert.equal(cardRights(lead, others, { ...CTX, category: 'review' }).setStatus, true);
   });
 

@@ -3,14 +3,15 @@
 -- в его проектах (edit_project_time, по просьбе Founder 2026-11-27; её проверяет 082_time_edit_and_cap)
 -- и запись своего времени (зашита, 081_time_log). Тест повторяет КАЖДУЮ запись, которую PM делает в
 -- вебе в справочниках, проектах и карточках (справочники и проекты из 050_write_denials и политик
--- шага 1, карточки шага 2, постоянная карточка части C): через бота строка не меняется, затем в вебе
--- та же запись проходит — значит, проверка не впустую.
+-- шага 1, карточки шага 2, постоянная карточка части C, «начать за ответственного», «вернуть в
+-- очередь» PM проекта и перетаскивание на доске из 20261128120000): через бота строка не меняется,
+-- затем в вебе та же запись проходит — значит, проверка не впустую.
 -- Тест строит свои выдуманные данные и не зависит от файла сидов (в CI он тоже загружен).
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(65);
+select plan(71);
 
 -- ---------------------------------------------------------------------------------------------
 -- Помощники
@@ -197,6 +198,10 @@ insert into public.pipeline_stage (pipeline_id, card_type_id, position) values
   ('e7060000-0000-4000-8000-000000000061', 'e7060000-0000-4000-8000-000000000074', 10),
   ('e7060000-0000-4000-8000-000000000061', 'e7060000-0000-4000-8000-000000000075', 20);
 insert into public.card_member (card_id, person_id, kind) values (t.k(4), t.pid(7), 'executor');
+-- PM 2 — PM проекта: за ответственного он начинает карточку только в вебе.
+update public.project set pm_person_id = t.pid(2) where id = t.proj();
+-- k04 в работе: её PM проекта возвращает в очередь.
+update public.card set status_id = t.status_id('In Progress') where id = t.k(4);
 insert into public.card (id, project_id, lane_id, card_type_id, name, status_id)
 values (t.k(20), t.proj(), t.lane(1), t.type_id('Ретро'), 'k20', t.status_id('New'));
 
@@ -306,7 +311,17 @@ insert into t.write_case (key, ord, stmt, probe) values
   -- Постоянная карточка части C.
   ('card_set_standing', 280,
     $$select public.card_set_standing('f7060000-0000-4000-8000-000000000020', true)$$,
-    $$select is_standing::text from public.card where id = 'f7060000-0000-4000-8000-000000000020'$$);
+    $$select is_standing::text from public.card where id = 'f7060000-0000-4000-8000-000000000020'$$),
+  -- Начать за ответственного и перетащить на доске (PM проекта, 20261128120000).
+  ('card_take', 290,
+    $$select public.card_take('f7060000-0000-4000-8000-000000000005')$$,
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000005'$$),
+  ('card_move', 300,
+    $$select public.card_move('f7060000-0000-4000-8000-000000000006', (select id from public.status where name = 'In Progress'))$$,
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000006'$$),
+  ('card_requeue', 310,
+    $$select public.card_requeue('f7060000-0000-4000-8000-000000000004')$$,
+    $$select status_id::text from public.card where id = 'f7060000-0000-4000-8000-000000000004'$$);
 
 grant select, update on t.write_case to authenticated;
 
@@ -339,7 +354,7 @@ grant execute on function t.attempt_all(text) to authenticated;
 update t.write_case set baseline = t.peek(probe);
 select is((select count(*)::int from t.write_case where baseline is null), 0, 'у каждой записи есть что проверять');
 
--- 56 утверждений сверх строк select ниже (каждый из двух запросов ниже даёт по утверждению на каждую из 28 записей)
+-- 62 утверждения — строки двух запросов select ниже: каждый даёт по утверждению на каждую из 31 записи
 
 -- Через бота: ни одна запись не прошла.
 select t.bot(2);

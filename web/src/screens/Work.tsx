@@ -1,7 +1,7 @@
 // Раздел «Work»: доска и дерево одного проекта, общие фильтры, панель карточки и «New object».
 // Что показать, решает модуль cards.ts; что разрешено — база.
 import { useCallback, useState } from 'react';
-import { ANY, NONE, NO_FILTERS, assigneesOf, canCreateCards, indexById, pickProject, seesAllCards, type WorkFilters } from '../cards';
+import { ANY, NONE, NO_FILTERS, assigneesOf, canCreateCards, indexById, isArtistOnly, pickProject, seesAllCards, type WorkFilters } from '../cards';
 import { listProjectCards } from '../cardsApi';
 import { useLoad } from '../hooks';
 import { t } from '../i18n';
@@ -174,11 +174,21 @@ function ProjectWork({
         </label>
         <ShowArchived checked={filters.showArchived} onChange={(showArchived) => set({ showArchived })} />
         <span className="fill" />
-        <span className="hint">{t('work.viewOnly')}</span>
+        <span className="hint">{isArtistOnly(me) ? t('work.viewOnly') : t('work.dragHint')}</span>
       </div>
       <ErrorText error={cards.error} />
       {cards.data === undefined ? null : view === 'board' ? (
-        <BoardView data={data} lanes={lanes} cards={list} filters={filters} seesAll={seesAllCards(me)} onOpen={setOpenId} />
+        <BoardView
+          me={me}
+          data={data}
+          lanes={lanes}
+          cards={list}
+          filters={filters}
+          seesAll={seesAllCards(me)}
+          projectPmId={data.projects.find((project) => project.id === projectId)?.pm_person_id ?? null}
+          onOpen={setOpenId}
+          onChanged={cards.reload}
+        />
       ) : (
         <TreeView data={data} lanes={lanes} cards={list} filters={filters} onOpen={setOpenId} />
       )}

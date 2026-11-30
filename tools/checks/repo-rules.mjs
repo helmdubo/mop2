@@ -197,6 +197,12 @@ function checkRepo(cwd = process.cwd()) {
     const differs = states.filter(([, b]) => b && b !== blob).map(([where]) => where);
     if (differs.length) changed.push(`  - ${file} (изменена: ${differs.join(', ')})`);
     if (missing.length) {
+      // Слияние main в отставшую ветку, ещё не закоммиченное (так проверку зовёт и хук перед
+      // коммитом слияния): миграции нет только в HEAD и в точке ответвления, а в индексе и в рабочей
+      // папке она ровно как в main. Ветка догоняет main, а не удаляет миграцию.
+      const catchingUp =
+        mergeBase && !forkMigrations.has(file) && !head.has(file) && index.get(file) === blob && worktree.get(file) === blob;
+      if (catchingUp) continue;
       // Миграции нет ни в ветке, ни в точке ответвления — она появилась в main позже:
       // ветка отстала, а не удалила её.
       if (mergeBase && !forkMigrations.has(file) && !head.has(file) && !index.has(file) && !worktree.has(file)) {

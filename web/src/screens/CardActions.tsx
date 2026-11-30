@@ -16,6 +16,7 @@ import {
   holdCard,
   releaseCard,
   removeCardMember,
+  requeueCard,
   setCardAssignee,
   setCardCell,
   setCardReviewer,
@@ -33,13 +34,14 @@ import { personName, type WorkData } from './workData';
 type Props = {
   card: Card;
   data: WorkData;
+  meId: string | null;
   rights: CardRights;
   members: CardMember[];
   ownStatus: Status | null;
   onChanged: () => void;
 };
 
-export function CardActions({ card, data, rights, members, ownStatus, onChanged }: Props) {
+export function CardActions({ card, data, meId, rights, members, ownStatus, onChanged }: Props) {
   const any = Object.values(rights).some(Boolean);
   if (!any) return null;
   return (
@@ -48,7 +50,8 @@ export function CardActions({ card, data, rights, members, ownStatus, onChanged 
       {/* Каждая форма берёт значения из карточки один раз. key — поля карточки, которые она
           показывает: после принятого действия заново собирается только форма, чьё поле поменялось,
           а набранное в соседних строках остаётся. */}
-      {rights.take && <TakeAction card={card} onChanged={onChanged} />}
+      {rights.take && <TakeAction card={card} data={data} meId={meId} onChanged={onChanged} />}
+      {rights.requeue && <RequeueAction card={card} onChanged={onChanged} />}
       {rights.setStatus && ownStatus && (
         <StatusAction key={card.status_id} card={card} data={data} status={ownStatus} onChanged={onChanged} />
       )}
@@ -107,10 +110,20 @@ function useCardAction(onChanged: () => void): Action {
   };
 }
 
-function TakeAction({ card, onChanged }: { card: Card; onChanged: () => void }) {
+// Взять в работу: подпись говорит, за кого начинает человек, если он не ответственный.
+function TakeAction({ card, data, meId, onChanged }: { card: Card; data: WorkData; meId: string | null; onChanged: () => void }) {
+  const action = useCardAction(onChanged);
+  const label =
+    card.assignee_id !== null && card.assignee_id === meId
+      ? t('card.take.label')
+      : t('card.take.forLabel', { name: personName(data, card.assignee_id) });
+  return <ActionForm label={label} action={action} submit={t('card.take')} onSubmit={() => takeCard(card.id)} />;
+}
+
+function RequeueAction({ card, onChanged }: { card: Card; onChanged: () => void }) {
   const action = useCardAction(onChanged);
   return (
-    <ActionForm label={t('card.take.label')} action={action} submit={t('card.take')} onSubmit={() => takeCard(card.id)} />
+    <ActionForm label={t('card.requeue.label')} action={action} submit={t('card.requeue')} onSubmit={() => requeueCard(card.id)} />
   );
 }
 
