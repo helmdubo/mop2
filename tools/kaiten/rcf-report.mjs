@@ -9,6 +9,7 @@
 //   node tools/kaiten/rcf-report.mjs groups --dir <папка выгрузки>       группы «тема × метки вида», снизу вверх
 //   node tools/kaiten/rcf-report.mjs macro --dir <папка выгрузки>        макроуровень: суммы по пакетам объектов
 //   node tools/kaiten/rcf-report.mjs micro --dir <папка выгрузки>        микроуровень: ритм работы над карточкой
+//   node tools/kaiten/rcf-report.mjs forensics --dir <папка выгрузки>    форма записей времени: норма дня, округление, записи задним числом
 //   node tools/kaiten/rcf-report.mjs coverage --dir <папка выгрузки>     какую долю часов покрывает выборка
 //   node tools/kaiten/rcf-report.mjs classes --dir <папка выгрузки>      таблицы классов: N, P50, P80
 //   node tools/kaiten/rcf-report.mjs spread --dir <папка выгрузки>       что несёт разброс часов
@@ -28,6 +29,10 @@ import {
   classTable, compare, groupSums, inSample, leaveOneOut, objectSizeOracle, personFactors, personStability, quantile, randomPackages,
   score, shareCheck, spearman, stageShares, summarize, typeResiduals, varianceShare,
 } from './rcf.mjs';
+import {
+  barChart, creationWeekdays, daySummary, densityChart, entryDelays, entrySessions, entrySizes, humps, multiplesShare, page,
+  personDays, personMonths, repeatRuns, runSummary, scatterChart, sessionSummary,
+} from './forensics.mjs';
 
 const DAY = 86400000;
 const BASE = 'тип';
@@ -1074,6 +1079,256 @@ function groups({ dump }) {
   }
 }
 
+// ---------- Форма записей времени ----------
+
+const ABSENCE_TYPE = /отпуск|отгул|больнич|day[ -]?off|sick|vacation/i;
+
+// Всё, что нужно и для печати сводных чисел, и для локальной страницы с графиками.
+function forensicsData(dump) {
+  const itemById = new Map(dump.items.map((item) => [item.id, item]));
+  const kindOf = (log) => {
+    const type = itemById.get(log.card_id)?.type ?? '';
+    if (WORK_TYPES.includes(type)) return 'производство';
+    return ABSENCE_TYPE.test(type) ? 'отсутствие' : 'внутреннее';
+  };
+  const logs = dump.timeLogs.filter((log) => log.time_spent > 0);
+  const work = logs.filter((log) => kindOf(log) !== 'отсутствие');
+  const production = work.filter((log) => kindOf(log) === 'производство');
+  const days = personDays(work, { kindOf });
+  const day = daySummary(days);
+  const sessions = entrySessions(work);
+  const months = personMonths(days, sessions, { norm: day.norm });
+  const sample = dump.items.filter(inSample);
+  const objects = buildObjects(dump.items).filter(inSample);
+  const estimated = dump.items.filter((item) => WORK_TYPES.includes(item.type) && item.leaf && item.state === 3 && item.hours > 0 && item.estimate);
+  return {
+    kindOf, logs, work, production, days, day, sessions, months, sample, objects, estimated,
+    sizes: entrySizes(work),
+    delays: entryDelays(work),
+    session: sessionSummary(sessions),
+    weekdays: creationWeekdays(work),
+    runs: runSummary(repeatRuns(production)),
+    longRuns: repeatRuns(production).filter((run) => run.length >= 5),
+  };
+}
+
+function forensics({ dump }) {
+  if (!dump.timeLogs) {
+    console.log('Записей времени в выгрузке нет.');
+    return;
+  }
+  const f = forensicsData(dump);
+  const share = (list, test) => pct(list.filter(test).length / list.length);
+  const minutes = (list) => total(list.map((log) => log.time_spent));
+
+  console.log(`Записей времени: ${f.logs.length}; без отсутствий: ${f.work.length}, из них на производственных карточках ${f.production.length}. Людей: ${new Set(f.work.map((log) => log.user_id)).size}.`);
+
+  console.log(`\n1. Размер одной записи (${f.sizes.n} записей). Кратны пяти минутам ${pct(f.sizes.five)}, четверти часа ${pct(f.sizes.quarter)}, получасу ${pct(f.sizes.half)}, часу ${pct(f.sizes.hour)}.`);
+  console.log(`  Самые частые: ${f.sizes.top.map((entry) => `${entry.minutes} мин — ${pct(entry.share)}`).join('; ')}.`);
+  console.log(`  Записей длиннее 10 часов: ${f.sizes.overDay} (${pct(f.sizes.overDayShare)} часов): в дни человека они не идут.`);
+  const half = f.work.filter((log) => log.time_spent === 30);
+  console.log(`  Записи по 30 минут: на внутренних карточках ${share(half, (log) => f.kindOf(log) === 'внутреннее')}, на производственных ${share(half, (log) => f.kindOf(log) === 'производство')}.`);
+
+  const d = f.day;
+  console.log(`\n2. День человека (${d.n} дней, отсутствия не считаются). Самая частая сумма — ${num(d.norm / 60)} ч: ровно столько в ${pct(d.exact)} дней; в пределах получаса от неё ${pct(d.near)}; больше ${pct(d.over)}; меньше ${pct(d.under)}.`);
+  console.log(`  Записей в день (медиана): ${d.entries}; карточек в день: ${d.cards}; дней из одной записи: ${pct(d.oneEntry)}; дней в выходные: ${pct(d.weekend)}.`);
+  const exactDays = f.days.filter((entry) => entry.minutes === d.norm);
+  const other = f.days.filter((entry) => entry.minutes !== d.norm);
+  const productionShare = (list) => pct(total(list.map((entry) => entry.kinds.get('производство') || 0)) / total(list.map((entry) => entry.minutes)));
+  console.log(`  Доля производственных часов: в днях ровно в норму ${productionShare(exactDays)}, в остальных ${productionShare(other)}.`);
+  const withHalf = exactDays.filter((entry) => entry.entries >= 2 && (entry.kinds.get('внутреннее') || 0) > 0);
+  console.log(`  Дней ровно в норму, где часть времени ушла на внутреннюю карточку: ${pct(withHalf.length / exactDays.length)}; самая крупная запись такого дня (медиана): ${num(quantile(withHalf.map((entry) => entry.largest), 0.5) / 60)} ч.`);
+  console.log(`  По полугодиям, доля дней ровно в норму: ${[...new Set(f.days.map((entry) => half6(entry.day)))].sort().map((period) => `${period} — ${share(f.days.filter((entry) => half6(entry.day) === period), (entry) => entry.minutes === d.norm)}`).join(', ')}.`);
+
+  const exactShares = f.months.map((month) => month.exactShare);
+  console.log(`\n3. Человеко-месяцы (${f.months.length}, от 10 дней с записями). Доля дней ровно в норму: 10-й процентиль ${pct(quantile(exactShares, 0.1))}, четверть ${pct(quantile(exactShares, 0.25))}, медиана ${pct(quantile(exactShares, 0.5))}, три четверти ${pct(quantile(exactShares, 0.75))}.`);
+  console.log(`  Месяцев, где в норму закрыто 80% дней и больше: ${share(f.months, (month) => month.exactShare >= 0.8)}; 20% и меньше: ${share(f.months, (month) => month.exactShare <= 0.2)}; между ними: ${share(f.months, (month) => month.exactShare > 0.2 && month.exactShare < 0.8)}.`);
+  const byUser = new Map();
+  for (const month of f.months) {
+    if (!byUser.has(month.user)) byUser.set(month.user, []);
+    byUser.get(month.user).push(month.exactShare);
+  }
+  const people = [...byUser.values()].filter((list) => list.length >= 3).map((list) => quantile(list, 0.5));
+  console.log(`  Людей с тремя и более такими месяцами: ${people.length}; у ${people.filter((value) => value >= 0.8).length} типичный месяц закрыт в норму на 80% и больше, у ${people.filter((value) => value <= 0.2).length} — на 20% и меньше.`);
+  console.log(`  Доля часов, внесённых сеансами на три дня и больше, по месяцам: четверть ${pct(quantile(f.months.map((m) => m.batchShare), 0.25))}, медиана ${pct(quantile(f.months.map((m) => m.batchShare), 0.5))}, три четверти ${pct(quantile(f.months.map((m) => m.batchShare), 0.75))}.`);
+
+  const dl = f.delays;
+  console.log(`\n4. Когда запись внесена (${dl.n} записей). В день работы ${pct(dl.sameDay)}, на следующий ${pct(dl.nextDay)}, через 2–7 дней ${pct(dl.week)}, через 8–30 ${pct(dl.month)}, позже ${pct(dl.later)}, раньше дня работы ${pct(dl.before)}. Медиана ${num(dl.median, 0)} дн., 90-й процентиль ${num(dl.p90, 0)} дн.`);
+  const s = f.session;
+  console.log(`  Сеансов записи: ${s.sessions}. Доля часов по тому, сколько дней работы покрывает сеанс: один день ${pct(s.oneDay)}, два ${pct(s.twoDays)}, три–пять ${pct(s.fewDays)}, шесть и больше ${pct(s.manyDays)}; самый длинный сеанс покрыл ${s.longest} дней.`);
+  console.log(`  По дню недели внесения (пн…вс): ${[1, 2, 3, 4, 5, 6, 0].map((weekday) => pct(f.weekdays[weekday])).join(', ')}.`);
+  console.log(`  Записей, исправленных позже чем через пять минут после создания: ${share(f.work, (log) => Date.parse(log.updated) - Date.parse(log.created) > 300000)}.`);
+  const lastDays = (log) => {
+    const date = new Date(log.created);
+    return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate() - date.getUTCDate();
+  };
+  console.log(`  Внесено в последние три дня месяца: ${share(f.work, (log) => lastDays(log) < 3)} (при равномерном внесении было бы около 10%).`);
+
+  console.log(`\n5. Повторы на производственных карточках: один человек пишет на одну карточку одну и ту же сумму дни подряд. Доля часов в сериях от трёх дней ${pct(f.runs.from3)}, от пяти ${pct(f.runs.from5)}, от десяти ${pct(f.runs.from10)}; самая длинная серия — ${f.runs.longest} дней.`);
+  console.log(`  Серий от пяти дней: ${f.longRuns.length}; сумма дня в них (медиана): ${num(quantile(f.longRuns.map((run) => run.minutes), 0.5) / 60)} ч; серий с днём от 6 часов: ${f.longRuns.filter((run) => run.minutes >= 360).length}.`);
+  console.log(`  Доля производственных часов, записанных записями от 6 часов: ${pct(minutes(f.production.filter((log) => log.time_spent >= 360)) / minutes(f.production))}.`);
+
+  const cardHours = f.sample.map((item) => item.hours);
+  const objectHours = f.objects.map((object) => object.hours);
+  console.log(`\n6. Итоги. Карточек выборки ${cardHours.length}: целое число часов ${pct(multiplesShare(cardHours, 1))}, кратно 7,5 ч ${pct(multiplesShare(cardHours, 7.5))}, кратно 8 ч ${pct(multiplesShare(cardHours, 8))}, кратно 10 ч ${pct(multiplesShare(cardHours, 10))}.`);
+  const where = (result) => `${result.count} (около ${result.peaks.map((hours) => Math.round(hours)).join(' и ')} ч)`;
+  console.log(`  Горбов в распределении часов (логарифмическая шкала): у карточек ${where(humps(cardHours))}, у объектов ${where(humps(objectHours))} (объектов ${objectHours.length}).`);
+  for (const type of ['lod00', 'misc', 'set dressing', 'lods/cls', 'ref/blockout']) {
+    const values = f.sample.filter((item) => item.type === type).map((item) => item.hours);
+    console.log(`    ${type}: карточек ${values.length}, горбов ${where(humps(values))}`);
+  }
+
+  const ratios = f.estimated.map((item) => item.hours / item.estimate);
+  console.log(`\n7. Факт к оценке: пар ${ratios.length}. Ровно 1,0 — ${ratios.filter((ratio) => Math.abs(ratio - 1) < 1e-9).length}; в пределах ±5% — ${ratios.filter((ratio) => Math.abs(ratio - 1) <= 0.05).length}; факт выше оценки — ${ratios.filter((ratio) => ratio > 1).length}.`);
+}
+
+const half6 = (day) => `${day.slice(0, 4)}-${Number(day.slice(5, 7)) <= 6 ? 'H1' : 'H2'}`;
+
+// Локальная страница с графиками. Общая часть — без имён; таблица по людям — в конце, только для Founder.
+export function forensicsPage(dump, names, { withPeople = true } = {}) {
+  const f = forensicsData(dump);
+  const d = f.day;
+  const hoursLabel = (value) => `${num(value / 60, value % 60 ? 1 : 0)}`;
+  const sizeBins = Array.from({ length: 20 }, (_, i) => (i + 1) * 30);
+  const sizeBars = [...sizeBins.map((value) => ({ label: hoursLabel(value), value: f.work.filter((log) => log.time_spent === value).length / f.work.length * 100, mark: value === 30 || value === d.norm - 30 || value === d.norm })),
+    { label: '10+', value: f.work.filter((log) => log.time_spent > 600).length / f.work.length * 100 }];
+  const dayBins = Array.from({ length: 25 }, (_, i) => i * 30);
+  const dayBars = dayBins.map((value) => ({ label: hoursLabel(value), value: f.days.filter((entry) => (value === 720 ? entry.minutes >= 720 : entry.minutes >= value && entry.minutes < value + 30)).length / f.days.length * 100, mark: value === d.norm }));
+  const shareBins = Array.from({ length: 10 }, (_, i) => i / 10);
+  const monthBars = shareBins.map((low) => ({ label: `${Math.round(low * 100)}–${Math.round(low * 100) + 10}%`, value: f.months.filter((month) => (low === 0.9 ? month.exactShare >= 0.9 : month.exactShare >= low && month.exactShare < low + 0.1)).length }));
+  const dl = f.delays;
+  const s = f.session;
+  const weekNames = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+  const logTicks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].map((hours) => ({ x: Math.log10(hours), label: `${hours} ч` }));
+  const cardHumps = humps(f.sample.map((item) => item.hours));
+  const objectHumps = humps(f.objects.map((object) => object.hours));
+  const ratios = f.estimated.map((item) => item.hours / item.estimate);
+  const ratioBins = [0, 0.5, 0.8, 0.95, 1.05, 1.2, 1.5, 2, 3];
+  const ratioBars = ratioBins.map((low, index) => {
+    const high = ratioBins[index + 1] ?? Infinity;
+    return { label: high === Infinity ? `от ${low}` : `${low}–${high}`, value: ratios.filter((ratio) => ratio >= low && ratio < high).length, mark: low === 0.95 };
+  });
+
+  const sections = [
+    {
+      title: '1. Сколько часов человек записал за день',
+      lead: `Каждый столбик — доля дней с такой суммой часов, шаг — полчаса. Дней ${d.n}, отпуска и отгулы не считаются.`,
+      chart: barChart(dayBars, { unit: '%' }),
+      notes: [
+        `Ровно ${num(d.norm / 60)} часов записано в ${pct(d.exact)} дней. Если бы время замеряли, получился бы холм вокруг восьми часов, а не игла.`,
+        'Что это значит: сумма за день — не замер, а норма. Люди раскладывают восьмичасовой день по карточкам.',
+        'Невинное объяснение: в студии принято закрывать день в восемь часов. Тогда это правило, а не обман. Но часы карточки при этом включают всё, что было в рабочем дне: паузы, ожидание, переписку.',
+      ],
+    },
+    {
+      title: '2. Какого размера одна запись',
+      lead: `Доля записей каждого размера, в часах. Записей ${f.sizes.n}.`,
+      chart: barChart(sizeBars, { unit: '%' }),
+      notes: [
+        `Кратны получасу ${pct(f.sizes.half)} записей, ни одной — не кратной пяти минутам. Время пишут на глаз, округляя до получаса: таймером не пользуются.`,
+        `Два пика: 30 минут (${pct(f.sizes.top.find((entry) => entry.minutes === 30)?.share ?? 0)}) и ${num((d.norm - 30) / 60)} часа. Это день «короткая встреча плюс всё остальное на одну карточку».`,
+        'Невинное объяснение: так и устроен обычный день. Но мелкие карточки при таком способе получают либо ноль, либо полчаса.',
+      ],
+    },
+    {
+      title: '3. Точки: человек за месяц',
+      lead: `Каждая точка — один человек за один месяц (точек ${f.months.length}, имён нет). По горизонтали — доля его дней, закрытых ровно в норму. По вертикали — доля его часов, внесённых разом за три дня и больше.`,
+      chart: scatterChart(f.months.map((month) => ({ x: month.exactShare, y: month.batchShare, size: 3 + Math.min(4, month.days / 8) })), { xLabel: 'дней ровно в норму', yLabel: 'часов внесено пачкой' }),
+      notes: [
+        'Это аналог картинки с избирательными участками. Одно плотное облако значило бы, что все заполняют одинаково. Здесь облаков несколько: есть месяцы, где почти каждый день ровно восемь часов, и месяцы, где таких дней почти нет.',
+        'Правый верхний угол — день в день восемь часов, внесённые задним числом пачкой: самые «нарисованные» месяцы. Левый нижний — время пишут в тот же день и неровно: самые похожие на замер.',
+        'Что это значит: способ заполнения у разных людей и в разные месяцы разный. Часы одного и того же типа работ у них измерены разной линейкой.',
+        'Чего это не значит: что правый верхний угол — обман. Это может быть аккуратный человек, который делает одну задачу в день и закрывает табель по пятницам.',
+      ],
+    },
+    {
+      title: '4. Сколько человеко-месяцев закрыто в норму',
+      lead: 'Та же доля дней ровно в норму, но столбиками: сколько человеко-месяцев попало в каждый десяток процентов.',
+      chart: barChart(monthBars),
+      notes: ['Два края выше середины: распределение двугорбое. Заполняют либо почти всегда в норму, либо почти никогда.'],
+    },
+    {
+      title: '5. Через сколько дней после работы внесена запись',
+      lead: `Доля записей. Записей ${dl.n}.`,
+      chart: barChart([
+        { label: 'в тот же день', value: dl.sameDay * 100 }, { label: 'на следующий', value: dl.nextDay * 100 },
+        { label: 'через 2–7 дней', value: dl.week * 100, mark: true }, { label: 'через 8–30', value: dl.month * 100, mark: true }, { label: 'позже', value: dl.later * 100, mark: true },
+      ], { unit: '%' }),
+      notes: [
+        `В день работы внесено ${pct(dl.sameDay)} записей. ${pct(dl.week + dl.month + dl.later)} — через два дня и позже.`,
+        'Запись через несколько дней — это восстановление по памяти. Общая сумма дня при этом известна (норма), а раскладка по карточкам — приблизительная.',
+      ],
+    },
+    {
+      title: '6. За сколько дней сразу вносят время',
+      lead: 'Сеанс — записи одного человека, сделанные подряд. Столбик — доля всех часов, внесённых сеансами, которые покрывают столько дней работы.',
+      chart: barChart([
+        { label: 'один день', value: s.oneDay * 100 }, { label: 'два дня', value: s.twoDays * 100 },
+        { label: 'три–пять дней', value: s.fewDays * 100, mark: true }, { label: 'шесть и больше', value: s.manyDays * 100, mark: true },
+      ], { unit: '%' }),
+      notes: [
+        `${pct(s.fewDays + s.manyDays)} часов внесено пачкой за три дня и больше; самый длинный сеанс покрыл ${s.longest} дней.`,
+        `Чаще всего табель заполняют в понедельник: ${pct(f.weekdays[1])} записей против ${pct((f.weekdays[2] + f.weekdays[3] + f.weekdays[4] + f.weekdays[5]) / 4)} в среднем в остальные будни.`,
+      ],
+    },
+    {
+      title: '7. По каким дням недели вносят записи',
+      lead: 'Доля записей по дню недели, когда запись создана.',
+      chart: barChart(weekNames.map((label, index) => ({ label, value: f.weekdays[[1, 2, 3, 4, 5, 6, 0][index]] * 100, mark: index === 0 })), { unit: '%' }),
+      notes: ['Пик в понедельник — закрытие прошлой недели.'],
+    },
+    {
+      title: '8. Итог по карточке и по объекту',
+      lead: `Плотность распределения часов в логарифмической шкале: сначала карточки (${f.sample.length}), ниже объекты (${f.objects.length}).`,
+      chart: densityChart(cardHumps.density, logTicks) + densityChart(objectHumps.density, logTicks),
+      notes: [
+        `У карточек горб один, около ${Math.round(cardHumps.peaks[0])} часов. У объектов их ${objectHumps.count}: около ${objectHumps.peaks.map((hours) => Math.round(hours)).join(' и около ')} часов. Два горба значат, что в одной куче лежат работы двух разных размеров: мелкие объекты и крупные. Это тот самый размер объекта, который в Kaiten не записан.`,
+        `Пиков на круглых итогах нет: кратны восьми часам ${pct(multiplesShare(f.sample.map((item) => item.hours), 8))} карточек, десяти — ${pct(multiplesShare(f.sample.map((item) => item.hours), 10))}. Итоги карточек под круглую цифру не подгоняли.`,
+      ],
+    },
+    {
+      title: '9. Факт к оценке',
+      lead: `Во сколько раз факт отличается от оценки. Пар всего ${ratios.length}: по ним ничего нельзя утверждать.`,
+      chart: barChart(ratioBars),
+      notes: [
+        `Ровно в оценку попало ${ratios.filter((ratio) => Math.abs(ratio - 1) < 1e-9).length} карточек, в пределах ±5% — ${ratios.filter((ratio) => Math.abs(ratio - 1) <= 0.05).length}. Пика на единице, который значил бы «факт подгоняли под оценку», не видно, но и пар слишком мало, чтобы его увидеть.`,
+      ],
+    },
+  ];
+
+  // Таблица по людям: только в локальном файле, по алфавиту, без порядка «от плохого к хорошему».
+  const users = [...new Set(f.work.map((log) => log.user_id))];
+  const rows = users.map((user) => {
+    const logs = f.work.filter((log) => log.user_id === user);
+    const days = f.days.filter((entry) => entry.user === user);
+    const sessions = f.sessions.filter((session) => session.user === user);
+    const minutes = total(sessions.map((session) => session.minutes));
+    return [
+      names.get(user) || `id ${user}`, logs.length, days.length,
+      days.length ? pct(days.filter((entry) => entry.minutes === d.norm).length / days.length) : '—',
+      minutes ? pct(total(sessions.filter((session) => session.days.size >= 3).map((session) => session.minutes)) / minutes) : '—',
+      pct(logs.filter((log) => Math.floor((Date.parse(log.created) - Date.parse(String(log.for_date).slice(0, 10))) / DAY) === 0).length / logs.length),
+      pct(logs.filter((log) => log.time_spent % 60 === 0).length / logs.length),
+    ];
+  }).sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'ru'));
+
+  return page({
+    title: 'Записи времени в Kaiten: что видно по форме',
+    intro: [
+      `Снято ${new Date().toISOString().slice(0, 10)} по выгрузке Kaiten. Страница лежит только на этом компьютере и в репозиторий не попадает.`,
+      'Приём взят у тех, кто по форме распределений ищет вбросы на выборах: замеренные данные ложатся плавно, а заполненные по правилу или задним числом дают иглы и ровные цифры.',
+      'Главное: часы в Kaiten — не замер секундомером, а раскладка восьмичасового дня по карточкам, сделанная на глаз и часто задним числом. Игла, пик или облако на картинке — это вопрос, а не обвинение: у каждого есть невинное объяснение, оно написано под графиком.',
+    ],
+    sections,
+    people: !withPeople ? null : {
+      title: 'По людям — только для Founder',
+      warning: 'Это не оценка людей и не рейтинг: строки стоят по алфавиту. Разные числа значат разную привычку вести табель, а не разную честность. В брифе записано, что показатели процесса по художникам не ранжируются.',
+      header: ['человек', 'записей', 'дней', 'дней ровно в норму', 'часов внесено пачкой за 3+ дня', 'записей в день работы', 'записей, кратных часу'],
+      rows,
+    },
+  });
+}
+
 // ---------- Люди: только в локальный файл ----------
 
 function local({ dump, dir }) {
@@ -1128,11 +1383,13 @@ function local({ dump, dir }) {
     })),
   };
   writeFileSync(path.join(out, 'places.json'), JSON.stringify(places, null, 2), 'utf8');
-  console.log(`Записано в папку выгрузки, подпапка rcf: people.json (людей: ${rows.length}), tag-numbers.json (меток: ${tagIndex.length}), places.json (досок: ${places.boards.length}). На экран имена и названия не выводятся.`);
+  // Страница с графиками по форме записей времени: открывается двойным щелчком, внешних файлов не тянет.
+  if (dump.timeLogs) writeFileSync(path.join(out, 'forensics.html'), forensicsPage(dump, names), 'utf8');
+  console.log(`Записано в папку выгрузки, подпапка rcf: people.json (людей: ${rows.length}), tag-numbers.json (меток: ${tagIndex.length}), places.json (досок: ${places.boards.length}), forensics.html (страница с графиками). На экран имена и названия не выводятся.`);
 }
 
 async function main() {
-  const commands = { sources, map, coverage, dimensions, classes, spread, objects: objectsCommand, themes, groups, macro, micro, backtest: backtestCommand, sensitivity, local };
+  const commands = { sources, map, coverage, dimensions, classes, spread, objects: objectsCommand, themes, groups, macro, micro, forensics, backtest: backtestCommand, sensitivity, local };
   const args = parseArgs(process.argv.slice(2));
   if (!commands[args.command]) throw new Error(`Команда: ${Object.keys(commands).join(' | ')}`);
   commands[args.command]({ dump: loadDump(args.dir), dir: args.dir });
