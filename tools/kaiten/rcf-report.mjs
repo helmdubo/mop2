@@ -1143,13 +1143,8 @@ function forensics({ dump }) {
   const exactShares = f.months.map((month) => month.exactShare);
   console.log(`\n3. Человеко-месяцы (${f.months.length}, от 10 дней с записями). Доля дней ровно в норму: 10-й процентиль ${pct(quantile(exactShares, 0.1))}, четверть ${pct(quantile(exactShares, 0.25))}, медиана ${pct(quantile(exactShares, 0.5))}, три четверти ${pct(quantile(exactShares, 0.75))}.`);
   console.log(`  Месяцев, где в норму закрыто 80% дней и больше: ${share(f.months, (month) => month.exactShare >= 0.8)}; 20% и меньше: ${share(f.months, (month) => month.exactShare <= 0.2)}; между ними: ${share(f.months, (month) => month.exactShare > 0.2 && month.exactShare < 0.8)}.`);
-  const byUser = new Map();
-  for (const month of f.months) {
-    if (!byUser.has(month.user)) byUser.set(month.user, []);
-    byUser.get(month.user).push(month.exactShare);
-  }
-  const people = [...byUser.values()].filter((list) => list.length >= 3).map((list) => quantile(list, 0.5));
-  console.log(`  Людей с тремя и более такими месяцами: ${people.length}; у ${people.filter((value) => value >= 0.8).length} типичный месяц закрыт в норму на 80% и больше, у ${people.filter((value) => value <= 0.2).length} — на 20% и меньше.`);
+  // Сколько людей стоит за каждым краем, здесь не печатается: при полутора десятках человек
+  // «у двоих» узнаётся. Это есть только в локальной странице.
   console.log(`  Доля часов, внесённых сеансами на три дня и больше, по месяцам: четверть ${pct(quantile(f.months.map((m) => m.batchShare), 0.25))}, медиана ${pct(quantile(f.months.map((m) => m.batchShare), 0.5))}, три четверти ${pct(quantile(f.months.map((m) => m.batchShare), 0.75))}.`);
 
   const dl = f.delays;
@@ -1177,6 +1172,42 @@ function forensics({ dump }) {
     const values = f.sample.filter((item) => item.type === type).map((item) => item.hours);
     console.log(`    ${type}: карточек ${values.length}, горбов ${where(humps(values))}`);
   }
+  // Объясняются ли горбы тем, что в Kaiten уже записано: «новый или переработка» и сложность.
+  console.log('  Горбы внутри уже записанных признаков (группа меньше 15 работ не считается):');
+  const within = (list, valueOf) => [...new Set(list.map(valueOf))].filter((value) => value !== null).sort().map((value) => {
+    const values = list.filter((entry) => valueOf(entry) === value).map((entry) => entry.hours);
+    return `${value} (${values.length}): ${values.length >= 15 ? where(humps(values)) : 'мало'}`;
+  }).join('; ');
+  console.log(`    объекты по «новый или переработка» — ${within(f.objects, (object) => object.novelty)}`);
+  console.log(`    объекты по сложности — ${within(f.objects, (object) => object.complexity)}`);
+  for (const type of ['lod00', 'set dressing', 'misc']) {
+    const list = f.sample.filter((item) => item.type === type);
+    console.log(`    ${type} по сложности — ${within(list, (item) => item.complexity)}`);
+    console.log(`    ${type} по «новый или переработка» — ${within(list, (item) => item.novelty)}`);
+  }
+  console.log('  Порог, с которого провал между горбами засчитывается, понижен после просмотра картинки: при прежнем (0,15 высоты) у объектов выходил один горб, при нынешнем (0,08) — два.');
+
+  // Перед закрытием карточки: вносили ли время задним числом прямо перед переводом в «Готово».
+  const itemById = new Map(dump.items.map((item) => [item.id, item]));
+  const closed = f.production.filter((log) => itemById.get(log.card_id)?.done);
+  const beforeClose = (log) => (itemById.get(log.card_id).done - Date.parse(log.created)) / DAY;
+  const lateEntries = closed.filter((log) => (Date.parse(log.created) - Date.parse(String(log.for_date).slice(0, 10))) / DAY > 7);
+  const shareOf = (list, test) => pct(minutes(list.filter(test)) / minutes(list));
+  const lastWeek = (log) => beforeClose(log) >= 0 && beforeClose(log) <= 7;
+  console.log(`\n6а. Перед закрытием карточки. Записей на производственных карточках, переведённых в «Готово»: ${closed.length}.`);
+  console.log(`  В последние семь дней перед переводом в «Готово» внесено ${shareOf(closed, lastWeek)} их часов; после перевода — ${shareOf(closed, (log) => beforeClose(log) < 0)}.`);
+  console.log(`  Записей, внесённых позже чем через неделю после дня работы: ${lateEntries.length} (${pct(minutes(lateEntries) / minutes(closed))} часов). Из их часов в последние семь дней перед «Готово» внесено ${shareOf(lateEntries, lastWeek)}, после перевода — ${shareOf(lateEntries, (log) => beforeClose(log) < 0)}.`);
+  const perCard = new Map();
+  for (const log of closed) {
+    const entry = perCard.get(log.card_id) || { all: 0, last: 0 };
+    entry.all += log.time_spent;
+    if (lastWeek(log)) entry.last += log.time_spent;
+    perCard.set(log.card_id, entry);
+  }
+  const closedCards = [...perCard.values()];
+  console.log(`  Карточек, у которых больше половины часов внесено в последнюю неделю перед «Готово»: ${closedCards.filter((entry) => entry.last / entry.all > 0.5).length} из ${closedCards.length}; хоть что-то в эту неделю внесено у ${closedCards.filter((entry) => entry.last > 0).length}.`);
+  const gaps = closed.map(beforeClose).filter((value) => value >= 0);
+  console.log(`  От внесения записи до перевода карточки в «Готово», дни (четверть / медиана / три четверти): ${[0.25, 0.5, 0.75].map((p) => Math.round(quantile(gaps, p))).join(' / ')}.`);
 
   const ratios = f.estimated.map((item) => item.hours / item.estimate);
   console.log(`\n7. Факт к оценке: пар ${ratios.length}. Ровно 1,0 — ${ratios.filter((ratio) => Math.abs(ratio - 1) < 1e-9).length}; в пределах ±5% — ${ratios.filter((ratio) => Math.abs(ratio - 1) <= 0.05).length}; факт выше оценки — ${ratios.filter((ratio) => ratio > 1).length}.`);
@@ -1202,6 +1233,17 @@ export function forensicsPage(dump, names, { withPeople = true } = {}) {
   const logTicks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].map((hours) => ({ x: Math.log10(hours), label: `${hours} ч` }));
   const cardHumps = humps(f.sample.map((item) => item.hours));
   const objectHumps = humps(f.objects.map((object) => object.hours));
+  const fresh = f.objects.filter((object) => object.novelty === 'новый').map((object) => object.hours);
+  const rework = f.objects.filter((object) => object.novelty === 'переработка').map((object) => object.hours);
+  const hoursList = (result) => result.peaks.map((hours) => Math.round(hours)).join(' и около ');
+  const humpWord = (count) => (count === 1 ? 'один горб' : `горбов ${count}`);
+  // Сколько людей стоит за каждым краем: только для локальной страницы.
+  const monthsByUser = new Map();
+  for (const entry of f.months) {
+    if (!monthsByUser.has(entry.user)) monthsByUser.set(entry.user, []);
+    monthsByUser.get(entry.user).push(entry.exactShare);
+  }
+  const typicalShares = [...monthsByUser.values()].filter((list) => list.length >= 3).map((list) => quantile(list, 0.5));
   const ratios = f.estimated.map((item) => item.hours / item.estimate);
   const ratioBins = [0, 0.5, 0.8, 0.95, 1.05, 1.2, 1.5, 2, 3];
   const ratioBars = ratioBins.map((low, index) => {
@@ -1245,7 +1287,10 @@ export function forensicsPage(dump, names, { withPeople = true } = {}) {
       title: '4. Сколько человеко-месяцев закрыто в норму',
       lead: 'Та же доля дней ровно в норму, но столбиками: сколько человеко-месяцев попало в каждый десяток процентов.',
       chart: barChart(monthBars),
-      notes: ['Два края выше середины: распределение двугорбое. Заполняют либо почти всегда в норму, либо почти никогда.'],
+      notes: [
+        'Два края выше середины: распределение двугорбое. Заполняют либо почти всегда в норму, либо почти никогда.',
+        ...(withPeople ? [`Из ${typicalShares.length} человек, у которых таких месяцев три и больше, у ${typicalShares.filter((value) => value >= 0.8).length} типичный месяц закрыт в норму на 80% и больше, у ${typicalShares.filter((value) => value <= 0.2).length} — на 20% и меньше. Это число есть только на этой странице: в открытом отчёте его нет.`] : []),
+      ],
     },
     {
       title: '5. Через сколько дней после работы внесена запись',
@@ -1282,7 +1327,9 @@ export function forensicsPage(dump, names, { withPeople = true } = {}) {
       lead: `Плотность распределения часов в логарифмической шкале: сначала карточки (${f.sample.length}), ниже объекты (${f.objects.length}).`,
       chart: densityChart(cardHumps.density, logTicks) + densityChart(objectHumps.density, logTicks),
       notes: [
-        `У карточек горб один, около ${Math.round(cardHumps.peaks[0])} часов. У объектов их ${objectHumps.count}: около ${objectHumps.peaks.map((hours) => Math.round(hours)).join(' и около ')} часов. Два горба значат, что в одной куче лежат работы двух разных размеров: мелкие объекты и крупные. Это тот самый размер объекта, который в Kaiten не записан.`,
+        `У карточек горб один, около ${Math.round(cardHumps.peaks[0])} часов. У объектов их ${objectHumps.count}: около ${hoursList(objectHumps)} часов. Два горба значат, что в одной куче лежат работы двух разных размеров.`,
+        `Наполовину это объясняет метка, которая в Kaiten уже есть. Новые объекты (${fresh.length}) дают ${fresh.length >= 15 ? `${humpWord(humps(fresh).count)} — около ${hoursList(humps(fresh))} часов` : 'слишком мало точек'}. Переработка (${rework.length}) сама распадается: ${rework.length >= 15 ? `${humpWord(humps(rework).count)} — около ${hoursList(humps(rework))} часов` : 'слишком мало точек'}. Нижний горб — это мелкая переработка, но переработка бывает и крупной, и метка их не различает.`,
+        'Число горбов зависит от того, насколько глубоким должен быть провал между ними. Порог подобран после просмотра картинки: при более строгом у объектов выходил один горб. Верить стоит глазам, а не числу.',
         `Пиков на круглых итогах нет: кратны восьми часам ${pct(multiplesShare(f.sample.map((item) => item.hours), 8))} карточек, десяти — ${pct(multiplesShare(f.sample.map((item) => item.hours), 10))}. Итоги карточек под круглую цифру не подгоняли.`,
       ],
     },
