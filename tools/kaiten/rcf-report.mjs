@@ -5,6 +5,8 @@
 //   node tools/kaiten/rcf-report.mjs map --dir <папка выгрузки>          карта данных: что заполнено
 //   node tools/kaiten/rcf-report.mjs dimensions --dir <папка выгрузки>   сколько признаков выдерживает выборка
 //   node tools/kaiten/rcf-report.mjs objects --dir <папка выгрузки>      объект как единица: оболочка и стадии
+//   node tools/kaiten/rcf-report.mjs themes --dir <папка выгрузки>       матрёшка: доска, тема, объект, стадия; названия
+//   node tools/kaiten/rcf-report.mjs groups --dir <папка выгрузки>       группы «тема × метки вида», снизу вверх
 //   node tools/kaiten/rcf-report.mjs macro --dir <папка выгрузки>        макроуровень: суммы по пакетам объектов
 //   node tools/kaiten/rcf-report.mjs micro --dir <папка выгрузки>        микроуровень: ритм работы над карточкой
 //   node tools/kaiten/rcf-report.mjs coverage --dir <папка выгрузки>     какую долю часов покрывает выборка
@@ -22,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadFrom, parseArgs, reconcile } from './export.mjs';
 import {
-  KIND_WORDS, MIN_CLASS, OBJECT_TYPES, REWORK_TAG, WORK_TYPES, anchors, backtest, buildItems, buildObjects, bundles, classCoverage,
+  KIND_WORDS, MIN_CLASS, OBJECT_TYPES, REWORK_TAG, WORK_TYPES, anchors, backtest, bottomUp, buildItems, buildObjects, bundles, classCoverage,
   classTable, compare, groupSums, inSample, leaveOneOut, objectSizeOracle, personFactors, personStability, quantile, randomPackages,
   score, shareCheck, spearman, stageShares, summarize, typeResiduals, varianceShare,
 } from './rcf.mjs';
@@ -812,6 +814,7 @@ function macro({ dump }) {
     { name: 'тип + вид объекта', levels: [['type', 'kind'], ['type'], []] },
     { name: 'тип + новый или переработка', levels: [['type', 'novelty'], ['type'], []] },
     { name: 'тип + тема', levels: [['type', 'lane'], ['type'], []] },
+    { name: 'тип + число вариантов в названии', levels: [['type', 'variants'], ['type'], []] },
     { name: 'ЗАРАНЕЕ НЕИЗВЕСТНО: тип + число стадий', levels: [['type', 'stages'], ['type'], []] },
   ];
   const rolling = backtest(sample, list, { minHistory: 20 });
@@ -883,6 +886,204 @@ function micro({ dump }) {
   console.log(`Карточек, сделанных за один день с записями: ${single} из ${sample.length}.`);
 }
 
+// ---------- Матрёшка: доска → тема → объект → стадия ----------
+
+// Номер темы — «доска.тема» по порядку в выгрузке. Тот же номер стоит в локальном файле places.json,
+// где рядом записано название: по нему Founder узнаёт тему.
+function laneNumbers(dump) {
+  const numbers = new Map();
+  dump.boards.forEach((board, index) => (board.lanes || []).forEach((lane, laneIndex) => numbers.set(lane.id, `${index + 1}.${laneIndex + 1}`)));
+  return numbers;
+}
+
+// Промах внутри своей группы: только строки, где прогноз взят из подробного класса, а не из отката.
+function ownRows(rows, name) {
+  return rows.filter((row) => row.predictions[name].level === 0);
+}
+
+function missOf(rows, name) {
+  if (rows.length < MIN_CLASS) return { n: rows.length, miss: '—', within: '—', double: '—' };
+  const ratio = (row) => Math.max(row.actual / row.predictions[name].p50, row.predictions[name].p50 / row.actual);
+  return {
+    n: rows.length,
+    miss: num(score(rows, name).missFactor, 2),
+    within: pct(rows.filter((row) => ratio(row) <= 1.5).length / rows.length),
+    double: pct(rows.filter((row) => ratio(row) <= 2).length / rows.length),
+  };
+}
+
+function themes({ dump }) {
+  const numbers = laneNumbers(dump);
+  const sample = dump.items.filter(inSample);
+  const objects = buildObjects(dump.items).filter(inSample);
+  const itemById = new Map(sample.map((item) => [item.id, item]));
+  const objectById = new Map(objects.map((object) => [object.id, object]));
+  const boardNumber = new Map(dump.boards.map((board, index) => [board.id, index + 1]));
+
+  // Доска: тема внутри одной доски против темы по всем доскам.
+  const stageModels = [
+    { name: 'стадия', levels: [['type'], []] },
+    { name: 'стадия + тема', levels: [['type', 'lane'], ['type'], []] },
+  ];
+  const stageLoo = leaveOneOut(dump.items, stageModels);
+  const stageTime = backtest(dump.items, stageModels);
+  console.log('Доски. Промах стадии, раз: «без одной» и по времени; в скобках — сколько карточек попало в свой класс.');
+  const boardRows = (rows, board) => rows.filter((row) => board === null || itemById.get(row.id).board === board);
+  printTable(['где', 'стадий', 'тем', 'стадия: без одной', 'стадия + тема: без одной', 'стадия: по времени', 'стадия + тема: по времени'], [null, ...new Set(sample.map((item) => item.board))].map((board) => {
+    const cards = sample.filter((item) => board === null || item.board === board);
+    const cell = (rows, name) => {
+      const own = ownRows(boardRows(rows, board), name);
+      return `${missOf(own, name).miss} (${own.length})`;
+    };
+    return [board === null ? 'все доски' : `доска ${boardNumber.get(board)}`, cards.length, new Set(cards.map((item) => item.lane)).size,
+      cell(stageLoo, 'стадия'), cell(stageLoo, 'стадия + тема'), cell(stageTime, 'стадия'), cell(stageTime, 'стадия + тема')];
+  }));
+
+  // Темы: объём, период, состав, разброс, перелом.
+  const objectModel = [{ name: 'тема', levels: [['lane'], []] }];
+  const objectLoo = leaveOneOut(objects, objectModel);
+  const objectTime = backtest(objects, objectModel, { minHistory: MIN_CLASS });
+  const lanes = [...new Set(sample.map((item) => item.lane))].sort((a, b) => String(numbers.get(a)).localeCompare(String(numbers.get(b)), 'en', { numeric: true }));
+  const monthsBetween = (from, to) => Math.max(1, Math.round((to - from) / (30.4 * DAY)));
+
+  console.log('\nТемы: объём и состав. Номер темы — «доска.тема»; названия — в локальном файле places.json.');
+  printTable(['тема', 'стадий', 'объектов', 'начало', 'конец', 'месяцев', 'наборов меток вида', 'переработка', 'исполнителей', 'стадии у объектов (доля объектов со стадией)'], lanes.map((lane) => {
+    const cards = sample.filter((item) => item.lane === lane);
+    const own = objects.filter((object) => object.lane === lane);
+    const starts = cards.map((item) => item.start);
+    const ends = cards.map((item) => item.end);
+    const composition = new Map();
+    for (const object of own) for (const type of new Set(object.members.filter((stage) => stage.hours > 0).map((stage) => stage.type))) composition.set(type, (composition.get(type) || 0) + 1);
+    return [
+      numbers.get(lane), cards.length, own.length, month(Math.min(...starts)), month(Math.max(...ends)), monthsBetween(Math.min(...starts), Math.max(...ends)),
+      own.length ? new Set(own.map((object) => object.kind)).size : '—',
+      own.length ? pct(own.filter((object) => object.novelty === 'переработка').length / own.length) : '—',
+      new Set(cards.map((item) => item.performer)).size,
+      own.length ? [...composition.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([type, n]) => `${type} ${pct(n / own.length)}`).join(', ') || 'без стадий' : '—',
+    ];
+  }));
+
+  console.log('\nТемы: часы объекта и годится ли тема как эталон сама для себя.');
+  printTable(
+    ['тема', 'объектов', 'часы объекта: четверть', 'медиана', 'три четверти', 'промах без одного, раз', 'в полтора раза', 'в два раза', 'по времени: объектов', 'промах, раз', 'медиана поздней половины к ранней'],
+    lanes.map((lane) => {
+      const own = objects.filter((object) => object.lane === lane).sort((a, b) => a.start - b.start);
+      if (own.length < MIN_CLASS) return [numbers.get(lane), own.length, '—', '—', '—', '—', '—', '—', '—', '—', '—'];
+      const hours = own.map((object) => object.hours);
+      const loo = missOf(ownRows(objectLoo, 'тема').filter((row) => objectById.get(row.id).lane === lane), 'тема');
+      const time = missOf(ownRows(objectTime, 'тема').filter((row) => objectById.get(row.id).lane === lane), 'тема');
+      const middle = Math.floor(own.length / 2);
+      const drift = own.length >= 2 * MIN_CLASS ? num(quantile(own.slice(middle).map((o) => o.hours), 0.5) / quantile(own.slice(0, middle).map((o) => o.hours), 0.5), 2) : '—';
+      return [numbers.get(lane), own.length, num(quantile(hours, 0.25)), num(quantile(hours, 0.5)), num(quantile(hours, 0.75)), loo.miss, loo.within, loo.double, time.n, time.miss, drift];
+    }),
+  );
+
+  console.log('\nТемы: стадия внутри темы («стадия + тема», только карточки, попавшие в свой класс).');
+  printTable(['тема', 'стадий', 'без одной: карточек', 'промах, раз', 'в полтора раза', 'в два раза', 'по времени: карточек', 'промах, раз'], lanes.map((lane) => {
+    const pick = (rows) => ownRows(rows, 'стадия + тема').filter((row) => itemById.get(row.id).lane === lane);
+    const loo = missOf(pick(stageLoo), 'стадия + тема');
+    const time = missOf(pick(stageTime), 'стадия + тема');
+    return [numbers.get(lane), sample.filter((item) => item.lane === lane).length, loo.n, loo.miss, loo.within, loo.double, time.n, time.miss];
+  }));
+
+  // Названия: число вариантов через косую черту.
+  console.log('\nНазвания объектов: число вариантов через косую черту.');
+  printTable(['вариантов', 'объектов', 'часы объекта: медиана', 'P80'], ['1', '2', '3 и больше'].map((value) => {
+    const own = objects.filter((object) => object.variants === value);
+    return [value, own.length, own.length >= MIN_CLASS ? num(quantile(own.map((o) => o.hours), 0.5)) : '—', own.length >= MIN_CLASS ? num(quantile(own.map((o) => o.hours), 0.8)) : '—'];
+  }));
+  const residual = typeResiduals(objects);
+  const insideTheme = new Map();
+  for (const object of objects) {
+    if (!insideTheme.has(object.lane)) insideTheme.set(object.lane, []);
+    insideTheme.get(object.lane).push(residual.get(object.id));
+  }
+  const centred = new Map(objects.map((object) => [object.id, residual.get(object.id) - total(insideTheme.get(object.lane)) / insideTheme.get(object.lane).length]));
+  console.log(`  Доля разброса часов объекта, которую объясняет число вариантов: ${pct(varianceShare(objects, (o) => residual.get(o.id), (o) => o.variants).share)}; внутри темы (среднее темы вычтено): ${pct(varianceShare(objects, (o) => centred.get(o.id), (o) => o.variants).share)}.`);
+  const cardById = new Map(dump.cards.map((card) => [card.id, card]));
+  const shells = buildObjects(dump.items);
+  console.log(`  Оболочек с «_» в названии: ${shells.filter((object) => String(cardById.get(object.id).title || '').includes('_')).length} из ${shells.length}; с косой чертой: ${shells.filter((object) => String(cardById.get(object.id).title || '').includes('/')).length}.`);
+}
+
+// ---------- Группы «тема × набор меток вида»: снизу вверх ----------
+
+function groups({ dump }) {
+  const numbers = laneNumbers(dump);
+  const objects = buildObjects(dump.items).filter(inSample);
+  const label = (object) => `${object.kind ?? 'без метки вида'}${object.novelty === 'переработка' ? ' + refactoring' : ''}`;
+  const byGroup = new Map();
+  for (const object of objects) {
+    const key = `${numbers.get(object.lane)} | ${label(object)}`;
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(object);
+  }
+  const solid = [...byGroup.entries()].filter(([, members]) => members.length >= MIN_CLASS).sort((a, b) => b[1].length - a[1].length);
+  console.log(`Объектов в выборке: ${objects.length}. Групп «тема × набор меток вида»: ${byGroup.size}; от ${MIN_CLASS} объектов: ${solid.length}, в них объектов ${total(solid.map(([, m]) => m.length))}.`);
+
+  const looMiss = (values) => {
+    if (values.length < MIN_CLASS) return '—';
+    const errors = values.map((value, index) => Math.abs(Math.log(value / quantile(values.filter((_, other) => other !== index), 0.5))));
+    return num(Math.exp(quantile(errors, 0.5)), 2);
+  };
+  const stageHours = (object, type) => total(object.members.filter((stage) => stage.type === type && stage.hours > 0).map((stage) => stage.hours));
+
+  console.log('\nГруппы: объект целиком. Промахи — «без одного» внутри группы.');
+  printTable(
+    ['тема | метки', 'объектов', 'месяцев', 'исполнителей', 'часы объекта: четверть', 'медиана', 'три четверти', 'промах объекта, раз', 'сборка из стадий: объектов', 'напрямую, раз', 'сборкой, раз'],
+    solid.map(([key, members]) => {
+      const hours = members.map((object) => object.hours);
+      const b = bottomUp(members);
+      const span = Math.max(1, Math.round((Math.max(...members.map((o) => o.end)) - Math.min(...members.map((o) => o.start))) / (30.4 * DAY)));
+      return [key, members.length, span, new Set(members.flatMap((o) => [o, ...o.members].filter((m) => m.hours > 0).map((m) => m.performer))).size,
+        num(quantile(hours, 0.25)), num(quantile(hours, 0.5)), num(quantile(hours, 0.75)), looMiss(hours), b.n, num(b.direct, 2), num(b.assembled, 2)];
+    }),
+  );
+
+  console.log('\nГруппы: стадии. В ячейке — доля объектов со стадией; медиана часов; медианная доля в часах объекта; промах «без одного», раз.');
+  const stageTypes = ['ref/blockout', 'lod00', 'set dressing', 'lods/cls', 'misc', 'Destr'];
+  printTable(['тема | метки', ...stageTypes], solid.map(([key, members]) => [key, ...stageTypes.map((type) => {
+    const withStage = members.filter((object) => stageHours(object, type) > 0);
+    if (!withStage.length) return 'нет';
+    const values = withStage.map((object) => stageHours(object, type));
+    if (withStage.length < MIN_CLASS) return `${pct(withStage.length / members.length)}; мало`;
+    return `${pct(withStage.length / members.length)}; ${num(quantile(values, 0.5))} ч; ${pct(quantile(withStage.map((object) => stageHours(object, type) / object.hours), 0.5))}; ×${looMiss(values)}`;
+  })]));
+
+  console.log('\nПеретекает ли время между lod00 и set dressing: корреляция рангов их часов внутри группы и промах их суммы.');
+  for (const [key, members] of solid) {
+    const both = members.filter((object) => stageHours(object, 'lod00') > 0 && stageHours(object, 'set dressing') > 0);
+    if (both.length < 2 * MIN_CLASS) continue;
+    const a = both.map((object) => stageHours(object, 'lod00'));
+    const b = both.map((object) => stageHours(object, 'set dressing'));
+    console.log(`  ${key}: объектов ${both.length}; корреляция ${num(spearman(a, b), 2)}; промах lod00 ×${looMiss(a)}, set dressing ×${looMiss(b)}, их суммы ×${looMiss(a.map((value, index) => value + b[index]))}.`);
+  }
+
+  // Одни ли и те же люди работали в группах.
+  const people = solid.map(([key, members]) => [key, new Set(members.flatMap((o) => [o, ...o.members].filter((m) => m.hours > 0).map((m) => m.performer)))]);
+  console.log('\nОбщие исполнители у трёх самых больших групп (в скобках — исполнителей в группе):');
+  const top = Math.min(people.length, 3);
+  for (let i = 0; i < top; i += 1) {
+    for (let j = i + 1; j < top; j += 1) {
+      const shared = [...people[i][1]].filter((person) => people[j][1].has(person)).length;
+      console.log(`  ${people[i][0]} (${people[i][1].size}) и ${people[j][0]} (${people[j][1].size}): общих ${shared}`);
+    }
+  }
+
+  // Переносится ли эталон группы на другую тему: один набор меток в разных темах.
+  const byLabel = new Map();
+  for (const [key, members] of solid) {
+    const name = key.split(' | ')[1];
+    if (!byLabel.has(name)) byLabel.set(name, []);
+    byLabel.get(name).push([key, members]);
+  }
+  console.log('\nОдин и тот же набор меток в разных темах (группы от 5 объектов):');
+  const repeated = [...byLabel.entries()].filter(([, list]) => list.length >= 2);
+  if (!repeated.length) console.log('  таких наборов нет: перенос эталона с темы на тему на этой истории проверить нечем.');
+  for (const [name, list] of repeated) {
+    console.log(`  ${name}: ${list.map(([key, members]) => `тема ${key.split(' | ')[0]} — ${members.length} объектов, медиана ${num(quantile(members.map((o) => o.hours), 0.5))} ч`).join('; ')}`);
+  }
+}
+
 // ---------- Люди: только в локальный файл ----------
 
 function local({ dump, dir }) {
@@ -941,7 +1142,7 @@ function local({ dump, dir }) {
 }
 
 async function main() {
-  const commands = { sources, map, coverage, dimensions, classes, spread, objects: objectsCommand, macro, micro, backtest: backtestCommand, sensitivity, local };
+  const commands = { sources, map, coverage, dimensions, classes, spread, objects: objectsCommand, themes, groups, macro, micro, backtest: backtestCommand, sensitivity, local };
   const args = parseArgs(process.argv.slice(2));
   if (!commands[args.command]) throw new Error(`Команда: ${Object.keys(commands).join(' | ')}`);
   commands[args.command]({ dump: loadDump(args.dir), dir: args.dir });

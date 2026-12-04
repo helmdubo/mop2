@@ -102,6 +102,11 @@ function movesByCard(history, columns) {
   return result;
 }
 
+const variantsOf = (title) => {
+  const parts = String(title || '').split('/').length;
+  return parts >= 3 ? '3 и больше' : String(parts);
+};
+
 const firstWord = (title) => String(title || '').toLowerCase().split(/[^a-zа-яё]+/i).find((word) => word.length >= 3) ?? null;
 
 export function buildItems({ cards, cardTypes, customProperties, propertyValues, boards = [], tags = [], timeLogs = null, history = null }) {
@@ -183,6 +188,8 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
       project: projects.length ? projects.join('+') : null,
       novelty: names.length ? (names.includes(REWORK_TAG) ? 'переработка' : 'новый') : null,
       stages,
+      // Число вариантов объекта: части названия через косую черту («…_a/_b/_c» — три варианта).
+      variants: variantsOf((objectCard ?? card).title),
       leaf: !card.children_count,
       state: card.state,
       hours: (card.time_spent_sum || 0) / 60,
@@ -711,6 +718,39 @@ export function shareCheck(objects, { minClass = MIN_CLASS, minStages = 2 } = {}
     }
   }
   return result;
+}
+
+// Снизу вверх против сверху вниз внутри одной группы объектов. Часы объекта предсказываются двумя
+// способами, оба «без одного»: напрямую — средним по остальным объектам группы; сборкой — суммой
+// средних по тем стадиям, которые у объекта есть (плюс среднее оболочки, если на ней есть часы).
+export function bottomUp(objects, { minOthers = 3 } = {}) {
+  const parts = (object) => {
+    const result = new Map();
+    if (object.shellHours > 0) result.set('оболочка', object.shellHours);
+    for (const stage of object.members) {
+      if (stage.hours > 0) result.set(stage.type, (result.get(stage.type) || 0) + stage.hours);
+    }
+    return result;
+  };
+  const all = objects.map((object) => ({ object, parts: parts(object) }));
+  const direct = [];
+  const assembled = [];
+  for (const row of all) {
+    const others = all.filter((other) => other !== row);
+    if (others.length < minOthers) continue;
+    let total = 0;
+    let known = true;
+    for (const type of row.parts.keys()) {
+      const values = others.filter((other) => other.parts.has(type)).map((other) => other.parts.get(type));
+      if (values.length < minOthers) known = false;
+      else total += mean(values);
+    }
+    if (!known || !(total > 0)) continue;
+    direct.push(Math.abs(Math.log(row.object.hours / mean(others.map((other) => other.object.hours)))));
+    assembled.push(Math.abs(Math.log(row.object.hours / total)));
+  }
+  const typical = (errors) => (errors.length ? Math.exp(quantile(errors, 0.5)) : NaN);
+  return { n: direct.length, direct: typical(direct), assembled: typical(assembled) };
 }
 
 // Средние по классам без указанных объектов; класс меньше minClass заменяется общим средним.

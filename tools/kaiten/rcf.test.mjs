@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MIN_CLASS, REWORK_WORDS, anchors, backtest, buildItems, buildObjects, bundles, classCoverage, classTable, compare, groupSums,
+  MIN_CLASS, REWORK_WORDS, anchors, backtest, bottomUp, buildItems, buildObjects, bundles, classCoverage, classTable, compare, groupSums,
   inSample, leaveOneOut, objectSizeOracle, randomPackages, shareCheck, stageShares,
   personFactors, personStability, predict, quantile, score, siblingCalibre, spearman, typeResiduals, varianceShare,
 } from './rcf.mjs';
@@ -122,6 +122,7 @@ describe('buildItems', () => {
     assert.equal(stage.kind, 'interior + prop', 'only generic kind words, in a fixed order; other tag names are ignored');
     assert.equal(stage.novelty, 'новый');
     assert.equal(stage.series, 'barrel', 'the first word of the object title');
+    assert.equal(stage.variants, '1', 'no slash in the object title means one variant');
     assert.equal(stage.stages, '1–3');
     assert.equal(stage.epic, null);
     const lonely = byId.get(12);
@@ -381,6 +382,51 @@ describe('objects', () => {
     assert.ok(Math.abs(check.get('lod00').miss - 1) < 1e-9, 'shares are identical, so the forecast is exact');
     assert.ok(Math.abs(check.get('lod00').byRest - 1) < 1e-9, 'the same holds when the stage is forecast from the rest of the object');
     assert.ok(check.get('lod00').byMedian > 1.5, 'the plain median of the stage ignores the object size and misses');
+  });
+});
+
+describe('bottom-up against top-down', () => {
+  // Объект из оболочки без часов и стадий: первая — 60% часов, вторая (если есть) — 40%.
+  const family = (id, size, withSecond = true) => [
+    item({ id, type: 'MP asset', hours: 0, start: 1, end: 2 }),
+    item({ type: 'lod00', objectId: id, hours: 0.6 * size, start: 1, end: 2 }),
+    ...(withSecond ? [item({ type: 'lods/cls', objectId: id, hours: 0.4 * size, start: 1, end: 2 })] : []),
+  ];
+
+  test('assembling an object from stage averages equals the direct average when every object has the same stages', () => {
+    const objects = buildObjects([10, 20, 30, 40, 50, 60].flatMap((size, index) => family(9300 + index, size)));
+    const result = bottomUp(objects);
+    assert.equal(result.n, 6);
+    assert.ok(Math.abs(result.direct - result.assembled) < 1e-9);
+    assert.ok(result.direct > 1);
+  });
+
+  test('assembling helps when objects differ in which stages they have', () => {
+    const objects = buildObjects([
+      ...[9400, 9401, 9402, 9403].flatMap((id) => family(id, 100)),
+      ...[9404, 9405, 9406, 9407].flatMap((id) => family(id, 100, false)),
+    ]);
+    const result = bottomUp(objects);
+    assert.equal(result.n, 8);
+    assert.ok(Math.abs(result.assembled - 1) < 1e-9, 'each object is exactly the sum of its stage averages');
+    assert.ok(result.direct > 1.1, 'the direct average mixes objects with and without the second stage');
+  });
+
+  test('objects without enough neighbours are skipped', () => {
+    assert.equal(bottomUp(buildObjects(family(9500, 10))).n, 0);
+  });
+});
+
+describe('variants in the title', () => {
+  test('counts slash-separated parts of the object title', () => {
+    const cardTypes = [{ id: 1, name: 'MP asset' }, { id: 2, name: 'lod00' }];
+    const cards = [
+      { id: 1, type_id: 1, state: 3, children_count: 1, time_spent_sum: 0, parents: [], members: [], title: 'wall_a/_b/_c' },
+      { id: 2, type_id: 2, state: 3, children_count: 0, time_spent_sum: 60, parents: [{ id: 1, type_id: 1 }], members: [], title: 'lod00' },
+      { id: 3, type_id: 1, state: 3, children_count: 0, time_spent_sum: 60, parents: [], members: [], title: 'door_a/_b' },
+    ];
+    const items = buildItems({ cards, cardTypes, customProperties: [], propertyValues: {} });
+    assert.deepEqual(items.map((entry) => entry.variants), ['3 и больше', '3 и больше', '2'], 'a stage takes the variants of its object');
   });
 });
 
