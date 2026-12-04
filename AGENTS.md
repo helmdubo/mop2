@@ -132,7 +132,9 @@ docs/decisions/       принятые решения по шагам: чита�
 docs/decisions/step2-cards.md  решения части B шага 2: карточки, статусы, каналы бота, задания бота
 docs/decisions/step2-time.md   решения части C шага 2: записи времени, постоянные карточки, табель
 docs/acceptance/      сценарии приёмки для Founder
-docs/mockups/         макеты экранов, которые Founder принял (`step2/` — доска, панель карточки, «Время»)
+docs/mockups/         макеты экранов, которые Founder принял (`step2/` — доска, панель карточки, «Время»);
+                      `kitsu-map/` — схема окон по образцу Kitsu, предложение, не принято
+docs/kitsu-screen-map.md  карта окон производственного домена по образцу Kitsu: предложение, не принято
 docs/setup/           пошаговые инструкции для Founder: что настроить в Google, Supabase, Cloudflare
 supabase/migrations/  схема и права
 supabase/tests/       тесты базы, включая тесты по ролям
