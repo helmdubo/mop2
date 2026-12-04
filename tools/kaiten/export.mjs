@@ -21,11 +21,20 @@ import { fileURLToPath } from 'node:url';
 const PAGE = 100;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// «studio» → https://studio.kaiten.ru/api/latest; адрес целиком (с https:// и без) тоже годится.
+// «example» → https://example.kaiten.ru/api/latest; адрес целиком (с https:// и без) тоже годится.
 export function baseUrl(domain) {
   const host = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   if (!/^[a-z0-9.-]+$/i.test(host)) throw new Error('KAITEN_DOMAIN: ожидается имя до .kaiten.ru или адрес Kaiten.');
   return `https://${host.includes('.') ? host : `${host}.kaiten.ru`}/api/latest`;
+}
+
+// Номер пространства: само число или ссылка на пространство, из которой берётся число после /space/.
+export function spaceIdOf(value) {
+  const text = String(value || '').trim();
+  if (/^\d+$/.test(text)) return text;
+  const match = /\/space\/(\d+)/.exec(text);
+  if (!match) throw new Error('KAITEN_SPACE_ID: ожидается номер пространства или ссылка на него.');
+  return match[1];
 }
 
 export function parseArgs(argv) {
@@ -367,7 +376,9 @@ async function main() {
     if (!KAITEN_DOMAIN || !KAITEN_TOKEN) throw new Error('Не заданы KAITEN_DOMAIN и KAITEN_TOKEN.');
     client = createClient({ domain: KAITEN_DOMAIN, token: KAITEN_TOKEN });
   }
-  await commands[args.command]({ client, dir: args.dir, spaceId: process.env.KAITEN_SPACE_ID });
+  // Номер пространства нужен только пробе: остальные команды обходят все пространства.
+  const spaceId = args.command === 'probe' ? spaceIdOf(process.env.KAITEN_SPACE_ID) : null;
+  await commands[args.command]({ client, dir: args.dir, spaceId });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

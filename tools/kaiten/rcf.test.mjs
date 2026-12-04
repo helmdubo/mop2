@@ -2,7 +2,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MIN_CLASS, REWORK_WORDS, backtest, buildItems, bundles, classTable, compare, inSample, leaveOneOut, objectSizeOracle,
+  MIN_CLASS, REWORK_WORDS, anchors, backtest, buildItems, buildObjects, bundles, classCoverage, classTable, compare, groupSums,
+  inSample, leaveOneOut, objectSizeOracle, randomPackages, shareCheck, stageShares,
   personFactors, personStability, predict, quantile, score, siblingCalibre, spearman, typeResiduals, varianceShare,
 } from './rcf.mjs';
 
@@ -335,6 +336,94 @@ describe('calibre', () => {
     }
     assert.equal(labels.get(items[0].id), 'S');
     assert.equal(labels.get(items.at(-1).id), 'XL');
+  });
+});
+
+describe('objects', () => {
+  // Объект: оболочка и стадии. Оболочка 1 — две стадии с часами и одна пустая; оболочка 2 — без стадий.
+  const shell = item({ id: 9001, type: 'MP asset', hours: 5, performer: 1, start: 1, end: 2 });
+  const stageA = item({ type: 'lod00', objectId: 9001, hours: 30, performer: 2, start: 3, end: 10 });
+  const stageB = item({ type: 'lods/cls', objectId: 9001, hours: 15, performer: 2, start: 8, end: 20, state: 2 });
+  const stageEmpty = item({ type: 'Destr', objectId: 9001, hours: 0, start: null, end: null });
+  const whole = item({ id: 9002, type: 'Unique asset', hours: 40, start: 5, end: 6 });
+  const nested = item({ id: 9003, type: 'Unique asset', objectId: 9002, hours: 10, start: 7, end: 8 });
+  const objects = buildObjects([shell, stageA, stageB, stageEmpty, whole, nested, item({ type: 'lod00', hours: 99 })]);
+  const first = objects.find((object) => object.id === 9001);
+  const second = objects.find((object) => object.id === 9002);
+
+  test('an object is a top-level shell with its stages; its hours are the shell plus the stages', () => {
+    assert.equal(objects.length, 2, 'a shell nested in another object is that object\'s stage, a lone stage is not an object');
+    assert.deepEqual([first.hours, first.shellHours, first.timedStages, first.emptyStages, first.openStages], [50, 5, 2, 1, 1]);
+    assert.equal(first.performer, 2, 'the main performer is the one with most hours across the family');
+    assert.deepEqual([first.start, first.end], [1 * DAY, 20 * DAY]);
+    assert.equal(second.hours, 50);
+    assert.equal(inSample(first), true, 'an object row fits the same sample rule as a card');
+  });
+
+  test('stage shares use only objects with time on two or more stages', () => {
+    const shares = stageShares(objects);
+    assert.deepEqual([...shares.keys()], ['lod00', 'lods/cls']);
+    assert.equal(shares.get('lod00')[0].share, 0.6);
+    assert.equal(shares.get('lods/cls')[0].share, 0.3);
+  });
+
+  test('shareCheck predicts a stage from the usual share and the known object total', () => {
+    const many = [];
+    for (let i = 0; i < 8; i += 1) {
+      const id = 9100 + i;
+      const size = 10 * (i + 1);
+      many.push(item({ id, type: 'MP asset', hours: 0, start: i, end: i }));
+      many.push(item({ type: 'lod00', objectId: id, hours: 0.75 * size, start: i, end: i }));
+      many.push(item({ type: 'lods/cls', objectId: id, hours: 0.25 * size, start: i, end: i }));
+    }
+    const check = shareCheck(buildObjects(many));
+    assert.equal(check.get('lod00').n, 8);
+    assert.ok(Math.abs(check.get('lod00').miss - 1) < 1e-9, 'shares are identical, so the forecast is exact');
+  });
+});
+
+describe('packages of objects', () => {
+  // 30 объектов одного типа: 15 по 10 часов (тема 1, ранние) и 15 по 100 часов (тема 2, поздние).
+  const objects = [
+    ...Array.from({ length: 15 }, (_, i) => item({ type: 'MP asset', hours: 10, lane: 1, start: i, end: i + 0.5 })),
+    ...Array.from({ length: 15 }, (_, i) => item({ type: 'MP asset', hours: 100, lane: 2, start: 100 + i, end: 100.5 + i })),
+  ];
+
+  test('random packages average the mix and are repeatable', () => {
+    const result = randomPackages(objects, { size: 10, rounds: 300 });
+    assert.equal(result.packages, 300);
+    assert.ok(result.miss < 1.6, 'a random mix of small and large lands near the average');
+    assert.deepEqual(randomPackages(objects, { size: 10, rounds: 300 }), result);
+    assert.equal(randomPackages(objects, { size: 28 }).packages, 0, 'too few objects left to forecast from');
+  });
+
+  test('a real package of similar objects misses by far more than a random one', () => {
+    const byTheme = groupSums(objects, (object) => object.lane);
+    assert.equal(byTheme.packages, 2);
+    assert.deepEqual(byTheme.rows.map((row) => row.ratio), [0.1, 10], 'each theme is forecast from the other one');
+    assert.ok(byTheme.miss > 5);
+    const honest = groupSums(objects, (object) => object.lane, { honest: true });
+    assert.equal(honest.packages, 1, 'the first theme has no history before it');
+    assert.equal(honest.rows[0].ratio, 10);
+  });
+
+  test('anchors forecast the rest of a theme from its first finished objects', () => {
+    const result = anchors(objects, (object) => object.lane, { first: 3 });
+    assert.equal(result.groups, 2);
+    assert.ok(Math.abs(result.byAnchors - 1) < 1e-9, 'within a theme all objects are alike');
+    assert.equal(result.worstByHistory, 4, 'the general history, mostly small objects, misses the large theme four times over');
+  });
+});
+
+describe('classCoverage', () => {
+  test('counts classes, classes of five or more, and the share of cards in them', () => {
+    const items = [
+      ...Array.from({ length: 6 }, () => item({ complexity: 'Простая' })),
+      ...Array.from({ length: 3 }, () => item({ complexity: 'Средняя' })),
+      item({ complexity: 'Сложная' }),
+    ];
+    assert.deepEqual(classCoverage(items, ['type']), { classes: 1, solid: 1, coverage: 1 });
+    assert.deepEqual(classCoverage(items, ['type', 'complexity']), { classes: 3, solid: 1, coverage: 0.6 });
   });
 });
 

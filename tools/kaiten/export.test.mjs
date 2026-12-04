@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { baseUrl, createClient, loadFrom, parseArgs, reconcile, saveTo } from './export.mjs';
+import { baseUrl, createClient, loadFrom, parseArgs, reconcile, saveTo, spaceIdOf } from './export.mjs';
 
 const temps = [];
 after(() => {
@@ -41,6 +41,18 @@ describe('baseUrl', () => {
   test('rejects an empty or malformed value', () => {
     assert.throws(() => baseUrl(''));
     assert.throws(() => baseUrl('two words'));
+  });
+});
+
+describe('spaceIdOf', () => {
+  test('accepts a number or a link to the space', () => {
+    assert.equal(spaceIdOf('12345'), '12345');
+    assert.equal(spaceIdOf(' https://example-studio.kaiten.ru/space/12345/boards '), '12345');
+  });
+
+  test('rejects anything else without echoing the value', () => {
+    assert.throws(() => spaceIdOf(''), /KAITEN_SPACE_ID/);
+    assert.throws(() => spaceIdOf('https://example-studio.kaiten.ru/dashboard'), (error) => !error.message.includes('example-studio'));
   });
 });
 

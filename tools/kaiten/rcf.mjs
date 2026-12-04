@@ -117,6 +117,11 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
   }
   const moves = history ? movesByCard(history, columns) : null;
   const cardById = new Map(cards.map((card) => [card.id, card]));
+  const reviewerProperty = (customProperties || []).find((p) => p.name === 'Проверяющий' && p.type === 'user');
+  const reviewersOf = (card) => {
+    const raw = reviewerProperty ? card.properties?.[`id_${reviewerProperty.id}`] : null;
+    return Array.isArray(raw) ? raw.map((user) => user.id).filter((id) => id !== undefined && id !== null) : [];
+  };
   const epicOf = (card) => (card?.parents || []).find((parent) => typeName.get(parent.type_id) === 'Epic')?.id ?? null;
 
   return cards.map((card) => {
@@ -149,6 +154,11 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
     const objectCard = objectId !== null ? cardById.get(objectId) ?? null : OBJECT_TYPES.includes(type) ? card : null;
     const names = (card.tag_ids || []).map((id) => tagName.get(id)).filter(Boolean);
     const kinds = KIND_WORDS.filter((word) => names.includes(word));
+    // Метки проекта — всё, что не вид объекта и не «переработка». В отчёты идут только номерами.
+    const projects = (card.tag_ids || []).filter((id) => {
+      const name = tagName.get(id);
+      return name && !KIND_WORDS.includes(name) && name !== REWORK_TAG;
+    }).sort((a, b) => a - b);
     let stages = null;
     if (objectCard) stages = objectCard.children_count >= 6 ? '6 и больше' : objectCard.children_count >= 4 ? '4–5' : objectCard.children_count >= 1 ? '1–3' : 'нет стадий';
 
@@ -170,6 +180,7 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
       // Серия — первое слово названия объекта. Само слово в отчёты не выводится.
       series: firstWord((objectCard ?? card).title),
       kind: kinds.length ? kinds.join(' + ') : null,
+      project: projects.length ? projects.join('+') : null,
       novelty: names.length ? (names.includes(REWORK_TAG) ? 'переработка' : 'новый') : null,
       stages,
       leaf: !card.children_count,
@@ -178,6 +189,9 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
       loggedHours: log ? log.minutes / 60 : null,
       reworkShare: log && log.minutes > 0 ? log.rework / log.minutes : null,
       afterReviewShare,
+      firstReview,
+      activeDays: log ? new Set(log.entries.map((entry) => entry.day)).size : null,
+      reviewer: reviewersOf(card)[0] ?? null,
       complexity: complexityOf(card),
       tags: new Set(card.tag_ids || []),
       lane: card.lane_id ?? null,
@@ -614,4 +628,192 @@ export function objectSizeOracle(items, labels = ['S', 'M', 'L', 'XL']) {
     const bin = cuts.findIndex((cut) => total <= cut);
     return [item.id, labels[bin === -1 ? labels.length - 1 : bin]];
   }));
+}
+
+// ---------- Объект как единица: оболочка и её стадии ----------
+
+// Объект — карточка типа «объект» верхнего уровня вместе со своими стадиями. Часы объекта — свои
+// плюс часы стадий. Строка объекта устроена так же, как строка карточки, поэтому годится для тех же
+// расчётов: классов, проверки на истории, пакетов.
+export function buildObjects(items) {
+  const stagesOf = new Map();
+  for (const item of items) {
+    if (item.objectId === null) continue;
+    if (!stagesOf.has(item.objectId)) stagesOf.set(item.objectId, []);
+    stagesOf.get(item.objectId).push(item);
+  }
+  return items.filter((item) => OBJECT_TYPES.includes(item.type) && item.objectId === null).map((shell) => {
+    const members = stagesOf.get(shell.id) || [];
+    const timed = [shell, ...members].filter((member) => member.hours > 0);
+    const byPerformer = new Map();
+    for (const member of timed) byPerformer.set(member.performer, (byPerformer.get(member.performer) || 0) + member.hours);
+    const ranked = [...byPerformer.entries()].sort((a, b) => b[1] - a[1]);
+    const starts = timed.map((member) => member.start).filter((value) => value !== null);
+    const ends = timed.map((member) => member.end).filter((value) => value !== null);
+    return {
+      ...shell,
+      leaf: true,
+      objectId: null,
+      hours: sum(timed.map((member) => member.hours)),
+      shellHours: shell.hours,
+      members,
+      timedStages: members.filter((member) => member.hours > 0).length,
+      emptyStages: members.filter((member) => !(member.hours > 0)).length,
+      openStages: members.filter((member) => member.state !== 3 && member.hours > 0).length,
+      performer: ranked.length ? ranked[0][0] : shell.performer,
+      performers: ranked.length,
+      start: starts.length ? Math.min(...starts) : null,
+      end: ends.length ? Math.max(...ends) : null,
+    };
+  });
+}
+
+// Доли стадий в часах объекта: только объекты, где время записано хотя бы на две стадии.
+export function stageShares(objects, { minStages = 2 } = {}) {
+  const shares = new Map();
+  for (const object of objects) {
+    if (object.timedStages < minStages) continue;
+    for (const stage of object.members) {
+      if (!(stage.hours > 0)) continue;
+      if (!shares.has(stage.type)) shares.set(stage.type, []);
+      shares.get(stage.type).push({ object: object.id, share: stage.hours / object.hours, hours: stage.hours, total: object.hours });
+    }
+  }
+  return shares;
+}
+
+// Насколько доля годится как эталон, если часы объекта уже известны: стадия предсказывается как
+// «медианная доля её типа по остальным объектам × часы этого объекта».
+export function shareCheck(objects, { minClass = MIN_CLASS, minStages = 2 } = {}) {
+  const shares = stageShares(objects, { minStages });
+  const result = new Map();
+  for (const [type, rows] of shares) {
+    const errors = [];
+    for (const row of rows) {
+      const others = rows.filter((other) => other.object !== row.object).map((other) => other.share);
+      if (others.length < minClass) continue;
+      errors.push(Math.abs(Math.log(row.hours / (quantile(others, 0.5) * row.total))));
+    }
+    if (errors.length >= minClass) result.set(type, { n: errors.length, miss: Math.exp(quantile(errors, 0.5)) });
+  }
+  return result;
+}
+
+// Средние по классам без указанных объектов; класс меньше minClass заменяется общим средним.
+function classMeans(objects, excluded, classOf, minClass) {
+  const totals = new Map();
+  let all = 0;
+  let count = 0;
+  for (const object of objects) {
+    if (excluded.has(object.id)) continue;
+    const key = classOf(object);
+    const entry = totals.get(key) || { sum: 0, n: 0 };
+    entry.sum += object.hours;
+    entry.n += 1;
+    totals.set(key, entry);
+    all += object.hours;
+    count += 1;
+  }
+  return (object) => {
+    const entry = totals.get(classOf(object));
+    if (entry && entry.n >= minClass) return entry.sum / entry.n;
+    return count ? all / count : NaN;
+  };
+}
+
+function packageScore(ratios) {
+  const n = ratios.length;
+  return {
+    packages: n,
+    miss: n ? Math.exp(quantile(ratios.map((ratio) => Math.abs(Math.log(ratio))), 0.5)) : NaN,
+    within30: n ? ratios.filter((ratio) => Math.abs(ratio - 1) <= 0.3).length / n : NaN,
+    low: n ? quantile(ratios, 0.1) : NaN,
+    high: n ? quantile(ratios, 0.9) : NaN,
+  };
+}
+
+// Случайные пакеты: size объектов наугад, прогноз суммы — по средним классов, посчитанным без них.
+// Это оптимистичная граница: в настоящем пакете объекты похожи друг на друга, в случайном — нет.
+export function randomPackages(objects, { size, rounds = 2000, seed = 20261204, classOf = (object) => object.type, minClass = MIN_CLASS } = {}) {
+  if (objects.length < size + minClass) return packageScore([]);
+  const random = mulberry32(seed);
+  const ratios = [];
+  for (let round = 0; round < rounds; round += 1) {
+    const pool = [...objects];
+    const picked = [];
+    for (let i = 0; i < size; i += 1) picked.push(pool.splice(Math.floor(random() * pool.length), 1)[0]);
+    const meanOf = classMeans(objects, new Set(picked.map((object) => object.id)), classOf, minClass);
+    ratios.push(sum(picked.map((object) => object.hours)) / sum(picked.map(meanOf)));
+  }
+  return packageScore(ratios);
+}
+
+// Настоящие пакеты: группа объектов (тема, квартал) против прогноза по средним классов.
+// honest: прогноз только по объектам, законченным до начала группы; иначе — по всем остальным объектам.
+export function groupSums(objects, groupOf, { minSize = 5, honest = false, classOf = (object) => object.type, minClass = MIN_CLASS } = {}) {
+  const groups = new Map();
+  for (const object of objects) {
+    const key = groupOf(object);
+    if (key === null || key === undefined) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(object);
+  }
+  const rows = [];
+  for (const members of groups.values()) {
+    if (members.length < minSize) continue;
+    const ids = new Set(members.map((object) => object.id));
+    const begin = Math.min(...members.map((object) => object.start));
+    const history = honest ? objects.filter((object) => !ids.has(object.id) && object.end < begin) : objects;
+    if (honest && history.length < minClass) continue;
+    const meanOf = classMeans(history, ids, classOf, minClass);
+    const actual = sum(members.map((object) => object.hours));
+    rows.push({ size: members.length, begin, actual, forecast: sum(members.map(meanOf)), ratio: actual / sum(members.map(meanOf)) });
+  }
+  return { rows: rows.sort((a, b) => a.begin - b.begin), ...packageScore(rows.map((row) => row.ratio)) };
+}
+
+// Якоря: первые законченные объекты группы предсказывают сумму тех её объектов, что начаты позже.
+// Рядом — прогноз той же суммы по общей истории, известной к тому же моменту.
+export function anchors(objects, groupOf, { first = 3, minRest = 3, classOf = (object) => object.type, minClass = MIN_CLASS } = {}) {
+  const groups = new Map();
+  for (const object of objects) {
+    const key = groupOf(object);
+    if (key === null || key === undefined) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(object);
+  }
+  const rows = [];
+  for (const members of groups.values()) {
+    const byEnd = [...members].sort((a, b) => a.end - b.end);
+    if (byEnd.length < first + minRest) continue;
+    const seeds = byEnd.slice(0, first);
+    const moment = seeds.at(-1).end;
+    const rest = members.filter((object) => object.start > moment);
+    if (rest.length < minRest) continue;
+    const history = objects.filter((object) => object.end <= moment);
+    const meanOf = classMeans(history, new Set(), classOf, minClass);
+    const actual = sum(rest.map((object) => object.hours));
+    rows.push({
+      rest: rest.length,
+      byAnchors: actual / (mean(seeds.map((object) => object.hours)) * rest.length),
+      byHistory: actual / sum(rest.map(meanOf)),
+    });
+  }
+  const typical = (ratios) => (ratios.length ? Math.exp(quantile(ratios.map((ratio) => Math.abs(Math.log(ratio))), 0.5)) : NaN);
+  return {
+    groups: rows.length,
+    objects: sum(rows.map((row) => row.rest)),
+    byAnchors: typical(rows.map((row) => row.byAnchors)),
+    byHistory: typical(rows.map((row) => row.byHistory)),
+    worstByAnchors: rows.length ? Math.max(...rows.map((row) => Math.exp(Math.abs(Math.log(row.byAnchors))))) : NaN,
+    worstByHistory: rows.length ? Math.max(...rows.map((row) => Math.exp(Math.abs(Math.log(row.byHistory))))) : NaN,
+  };
+}
+
+// Сколько измерений выдерживает выборка: на сколько классов её делит набор признаков
+// и какая доля карточек остаётся в классах не меньше minClass.
+export function classCoverage(items, features, { minClass = MIN_CLASS } = {}) {
+  const table = classTable(items, features, { minClass });
+  const solid = table.filter((row) => row.n >= minClass);
+  return { classes: table.length, solid: solid.length, coverage: items.length ? sum(solid.map((row) => row.n)) / items.length : NaN };
 }
