@@ -127,6 +127,8 @@ docs/brief.md         бриф продукта
 docs/glossary.md      русские термины и их имена в коде
 docs/review-checklist.md  что смотрит независимая проверка
 docs/design.md        раскладка, стиль и тексты веба: читать перед правкой `web/`
+docs/kaiten-reference.md  справка по Kaiten: что студия ведёт сейчас, стадии, типичные часы
+docs/kaiten-rcf.md    исследование: прогноз по классам похожих работ на истории Kaiten, вопросы к Founder
 docs/state.md         журнал: что собрано, что проверено после каждого слияния, что ещё не проверено
 docs/decisions/       принятые решения по шагам: читать перед миграцией, правами, входом, вебом
 docs/decisions/step2-cards.md  решения части B шага 2: карточки, статусы, каналы бота, задания бота
@@ -144,7 +146,7 @@ wrangler.jsonc        размещение веба на Cloudflare Workers
 tools/checks/         проверки правил репозитория и тесты к ним
 tools/seed/           загрузка тестовых учётных записей по ролям в mop-test
 tools/setup/          включение проверок git при `npm install`
-tools/kaiten/         разовая выгрузка справочных данных из Kaiten, только чтение
+tools/kaiten/         выгрузка справочных данных из Kaiten (только чтение) и расчёт классов похожих работ по ней, см. `docs/kaiten-rcf.md`
 tools/brief/          превращает выгрузку оригинала брифа в копию `docs/brief.md` (`python -I tools/brief/decode_brief.py <выгрузка> docs/brief.md <ГГГГ-ММ-ДД>`)
 docs/plans/           планы шагов сборки: черновик до «да» Founder, затем принятый план
 .githooks/            проверки git перед коммитом и отправкой

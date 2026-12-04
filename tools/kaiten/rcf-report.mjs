@@ -1,0 +1,560 @@
+// Отчёты Reference Class Forecasting по сохранённой выгрузке Kaiten. В Kaiten не ходит, ключ не нужен.
+//
+// Запуск из корня репозитория:
+//   node tools/kaiten/rcf-report.mjs map --dir <папка выгрузки>          карта данных: что заполнено
+//   node tools/kaiten/rcf-report.mjs coverage --dir <папка выгрузки>     какую долю часов покрывает выборка
+//   node tools/kaiten/rcf-report.mjs classes --dir <папка выгрузки>      таблицы классов: N, P50, P80
+//   node tools/kaiten/rcf-report.mjs spread --dir <папка выгрузки>       что несёт разброс часов
+//   node tools/kaiten/rcf-report.mjs backtest --dir <папка выгрузки>     проверка на истории
+//   node tools/kaiten/rcf-report.mjs sensitivity --dir <папка выгрузки>  та же проверка при других настройках
+//   node tools/kaiten/rcf-report.mjs people --dir <папка выгрузки>       коэффициенты людей — только в файл
+//
+// На экран выходят счётчики и общие названия (типы карточек, значения сложности). Названий досок,
+// тем, меток, объектов и имён людей программа не печатает: метки и темы идут под номерами.
+// Всё, что посчитано по отдельному человеку, пишется в <папка выгрузки>/rcf/ и в репозиторий не попадает.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadFrom, parseArgs, reconcile } from './export.mjs';
+import {
+  MIN_CLASS, WORK_TYPES, backtest, buildItems, bundles, classTable, compare, inSample, objectSizeOracle,
+  personFactors, personStability, quantile, score, summarize, typeResiduals, varianceShare,
+} from './rcf.mjs';
+
+const DAY = 86400000;
+const BASE = 'тип';
+// Общие слова о категории объекта: метку с таким названием можно показать.
+const CATEGORY_WORDS = new Set(['prop', 'props', 'interior', 'exterior', 'vehicle', 'unique', 'texture', 'environment', 'building', 'weapon', 'nature', 'modular']);
+// Слова, по которым в названии можно было бы узнать стиль или движок проекта.
+const STYLE_WORDS = /unreal|\bue\s?\d?\b|unity|godot|cryengine|stylized|styliz|realis|photoreal|\bpbr\b|hand.?paint|low.?poly|cartoon|toon|стилиз|реализ|движок|engine|style|стиль/i;
+
+export function loadDump(dir) {
+  const cards = loadFrom(dir, 'cards');
+  if (!cards) throw new Error('В папке нет cards.json. Укажите папку выгрузки через --dir.');
+  const customProperties = loadFrom(dir, 'custom_properties') || [];
+  let propertyValues = loadFrom(dir, 'custom_property_values');
+  if (!propertyValues) {
+    // Выгрузка от 2026-11-24 хранит значения сложности отдельным файлом.
+    const complexity = customProperties.find((p) => p.name === 'Сложность' && p.type === 'select');
+    propertyValues = complexity ? { [complexity.id]: loadFrom(dir, 'complexity_values') || [] } : {};
+  }
+  const dump = {
+    cards,
+    cardTypes: loadFrom(dir, 'card_types') || [],
+    customProperties,
+    propertyValues,
+    boards: loadFrom(dir, 'boards') || [],
+    tags: loadFrom(dir, 'tags') || [],
+    users: loadFrom(dir, 'users') || [],
+    spaces: loadFrom(dir, 'spaces') || [],
+    timeLogs: loadFrom(dir, 'time_logs'),
+    history: loadFrom(dir, 'location_history'),
+  };
+  return { ...dump, items: withObjectSize(buildItems(dump)) };
+}
+
+// Калибр объекта по факту — заведомо нечестный признак: нужен только для сравнения в проверке.
+function withObjectSize(items) {
+  const oracle = objectSizeOracle(items.filter(inSample));
+  for (const item of items) item.objectSize = oracle.get(item.id) ?? null;
+  return items;
+}
+
+const pct = (value) => (Number.isFinite(value) ? `${Math.round(value * 100)}%` : '—');
+const num = (value, digits = 1) => (Number.isFinite(value) ? value.toFixed(digits) : '—');
+const signed = (value) => (Number.isFinite(value) ? `${value > 0 ? '+' : ''}${Math.round(value * 100)}%` : '—');
+const total = (values) => values.reduce((a, b) => a + b, 0);
+const half = (ms) => {
+  const date = new Date(ms);
+  return `${date.getUTCFullYear()}-${date.getUTCMonth() < 6 ? 'H1' : 'H2'}`;
+};
+const quarter = (ms) => {
+  const date = new Date(ms);
+  return `${date.getUTCFullYear()}Q${Math.floor(date.getUTCMonth() / 3) + 1}`;
+};
+const month = (ms) => new Date(ms).toISOString().slice(0, 7);
+
+function printTable(header, rows) {
+  const widths = header.map((title, column) => Math.max(title.length, ...rows.map((row) => String(row[column]).length)));
+  const line = (cells) => cells.map((cell, column) => String(cell).padEnd(widths[column])).join('  ').trimEnd();
+  console.log(line(header));
+  for (const row of rows) console.log(line(row));
+}
+
+function countTable(title, rows, rowOf, columnOf) {
+  const columns = [...new Set(rows.map(columnOf))].sort();
+  const groups = new Map();
+  for (const row of rows) {
+    const key = rowOf(row);
+    if (!groups.has(key)) groups.set(key, new Map());
+    groups.get(key).set(columnOf(row), (groups.get(key).get(columnOf(row)) || 0) + 1);
+  }
+  console.log(`\n${title}`);
+  printTable(['', ...columns, 'всего'], [...groups.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    .map(([key, counts]) => [key, ...columns.map((column) => counts.get(column) || 0), total([...counts.values()])]));
+}
+
+// ---------- Карта данных ----------
+
+function map({ dump }) {
+  const { cards, items, timeLogs, history, tags } = dump;
+  const work = items.filter((item) => WORK_TYPES.includes(item.type));
+  const sample = items.filter(inSample);
+  const stateName = (item) => ({ 1: '1 в очереди', 2: '2 в работе', 3: '3 готово' }[item.state]);
+
+  console.log(`Карточек в выгрузке: ${cards.length}. Производственных (типы стадий и объектов): ${work.length}.`);
+  console.log(`Выборка для классов (готово, без подзадач, время записано): ${sample.length}.`);
+  const range = sample.map((item) => item.end).sort((a, b) => a - b);
+  console.log(`Работа закончена с ${new Date(range[0]).toISOString().slice(0, 10)} по ${new Date(range.at(-1)).toISOString().slice(0, 10)}.`);
+
+  countTable('Выборка: тип × полугодие окончания работы', sample, (item) => item.type, (item) => half(item.end));
+  countTable('Выборка: тип × пайплайн', sample, (item) => item.type, (item) => item.pipeline);
+  countTable('Выборка: тип × сложность', sample, (item) => item.type, (item) => item.complexity || 'не указана');
+  countTable('Производственные карточки: сложность по состоянию', work, stateName, (item) => item.complexity || 'не указана');
+  countTable('Производственные карточки: сложность по полугодию создания', work, (item) => half(item.created), (item) => (item.complexity ? 'указана' : 'нет'));
+  countTable('Производственные карточки: оценка в часах по состоянию', work, stateName, (item) => (item.estimate ? 'есть' : 'нет'));
+  countTable('Производственные карточки: оценка по полугодию создания', work, (item) => half(item.created), (item) => (item.estimate ? 'есть' : 'нет'));
+  const sized = cards.filter((card) => card.size !== null && card.size !== undefined).length;
+  console.log(`\nПоле «Размер» (size) заполнено у ${sized} карточек из ${cards.length}.`);
+
+  const hours = sample.map((item) => item.hours);
+  const s = summarize(hours);
+  console.log(`\nЧасы в выборке: P20 ${num(s.p20)}, P50 ${num(s.p50)}, P80 ${num(s.p80)}, среднее ${num(s.mean)}.`);
+  console.log(`  Меньше часа: ${sample.filter((item) => item.hours < 1).length}; больше 100 часов: ${sample.filter((item) => item.hours > 100).length}.`);
+
+  // Люди: только сводные числа.
+  const perPerson = new Map();
+  for (const item of sample) if (item.performer !== null) perPerson.set(item.performer, (perPerson.get(item.performer) || 0) + 1);
+  const counts = [...perPerson.values()].sort((a, b) => b - a);
+  console.log(`\nИсполнителей в выборке: ${counts.length}; с 20 и более карточками: ${counts.filter((n) => n >= 20).length}; с 5 и более: ${counts.filter((n) => n >= 5).length}.`);
+  console.log(`  Исполнитель неизвестен: ${sample.filter((item) => item.performer === null).length}.`);
+
+  if (timeLogs) {
+    const check = reconcile(cards, timeLogs);
+    console.log(`\nЗаписей времени: ${timeLogs.length}. С комментарием: ${timeLogs.filter((log) => log.comment).length}. Разных ролей в записях: ${new Set(timeLogs.map((log) => log.role_id)).size}.`);
+    console.log(`  Сумма записей против счётчика карточки. Без подзадач: совпало ${check.leafMatched}, расходится ${check.leafMismatched}. С подзадачами: совпало ${check.parentMatched}, расходится ${check.parentMismatched}.`);
+    console.log(`  В выборке: время писали двое и больше — ${sample.filter((item) => item.performers > 1).length} карточек; главный исполнитель записал меньше 80% часов — ${sample.filter((item) => item.performerShare !== null && item.performerShare < 0.8).length}.`);
+    console.log(`  Главный исполнитель не совпадает с ответственным: ${sample.filter((item) => item.responsible !== null && item.performer !== item.responsible).length}; ответственного нет: ${sample.filter((item) => item.responsible === null).length}.`);
+    const days = (values) => [0.25, 0.5, 0.75].map((p) => Math.round(quantile(values, p))).join(' / ');
+    console.log('  Даты столбцов против записей времени, дни (четверть / медиана / три четверти):');
+    console.log(`    от последней записи до перевода в «Готово»: ${days(sample.map((item) => (item.done - item.end) / DAY))};`);
+    console.log(`    от перевода в работу до первой записи: ${days(sample.map((item) => (item.start - item.moved) / DAY))};`);
+    console.log(`    от первой записи до последней: ${days(sample.map((item) => (item.end - item.start) / DAY))}.`);
+    const closing = new Map();
+    for (const item of sample) closing.set(month(item.done), (closing.get(month(item.done)) || 0) + 1);
+    const top = [...closing.values()].sort((a, b) => b - a).slice(0, 3);
+    console.log(`    месяцев, когда карточки переводили в «Готово»: ${closing.size}; на три самых больших приходится ${top.join(' + ')} карточек из ${sample.length}.`);
+  } else {
+    console.log('\nЗаписей времени в выгрузке нет: исполнителем считается ответственный карточки, датами — даты столбцов.');
+  }
+
+  if (history) {
+    console.log(`\nСтрок истории перемещений: ${history.length}.`);
+    countTable('Выборка: сколько раз карточку возвращали в более ранний столбец', sample, (item) => item.type, (item) => (item.returns >= 2 ? '2 и больше' : String(item.returns)));
+  }
+
+  console.log('\nМетки (под номерами). Столбцы: производственных карточек, из них в выборке, медиана часов с меткой и без неё.');
+  printTable(['метка', 'название', 'карточек', 'в выборке', 'медиана с', 'медиана без'], tags.map((tag, index) => {
+    const withTag = sample.filter((item) => item.tags.has(tag.id));
+    const without = sample.filter((item) => !item.tags.has(tag.id));
+    // Название печатается, только если это общее слово о категории объекта: остальные могут быть названиями проектов.
+    const name = CATEGORY_WORDS.has(String(tag.name || '').trim().toLowerCase()) ? tag.name : 'скрыто';
+    return [index + 1, name, work.filter((item) => item.tags.has(tag.id)).length, withTag.length,
+      withTag.length >= MIN_CLASS ? num(quantile(withTag.map((item) => item.hours), 0.5)) : '—',
+      without.length >= MIN_CLASS ? num(quantile(without.map((item) => item.hours), 0.5)) : '—'];
+  }));
+
+  const sizes = (keyOf) => {
+    const groups = new Map();
+    for (const item of sample) groups.set(keyOf(item), (groups.get(keyOf(item)) || 0) + 1);
+    return [...groups.values()].sort((a, b) => b - a);
+  };
+  console.log(`\nТем (lane) в выборке: ${sizes((item) => item.lane).length}; карточек по темам: ${sizes((item) => item.lane).join(', ')}.`);
+  console.log(`Досок в выборке: ${sizes((item) => item.board).length}; карточек по доскам: ${sizes((item) => item.board).join(', ')}.`);
+
+  // Стиль и движок: есть ли о них хоть слово в названиях. Сами названия не печатаются.
+  const titles = [
+    ...dump.spaces.map((space) => space.title),
+    ...dump.boards.map((board) => board.title),
+    ...dump.boards.flatMap((board) => (board.lanes || []).map((lane) => lane.title)),
+    ...tags.map((tag) => tag.name),
+    ...dump.customProperties.map((property) => property.name),
+  ];
+  console.log(`Названий пространств, досок, тем, меток и дополнительных полей: ${titles.length}; со словами о стиле или движке: ${titles.filter((title) => STYLE_WORDS.test(title || '')).length}.`);
+}
+
+// ---------- Какую долю часов покрывает выборка ----------
+
+function coverage({ dump }) {
+  if (!dump.timeLogs) {
+    console.log('Записей времени в выгрузке нет.');
+    return;
+  }
+  const itemById = new Map(dump.items.map((item) => [item.id, item]));
+  const bucket = (item) => {
+    if (!item) return 'карточки нет в выгрузке';
+    if (!WORK_TYPES.includes(item.type)) return 'не производство (внутренние, отсутствия, прочее)';
+    if (!item.leaf) return 'оболочка объекта, у которого есть стадии';
+    return item.state === 3 ? 'В ВЫБОРКЕ: готовые карточки без подзадач' : 'карточки без подзадач, не переведённые в «Готово»';
+  };
+  const periods = new Map();
+  for (const log of dump.timeLogs) {
+    const period = half(Date.parse(log.for_date));
+    if (!periods.has(period)) periods.set(period, new Map());
+    const key = bucket(itemById.get(log.card_id));
+    periods.get(period).set(key, (periods.get(period).get(key) || 0) + log.time_spent);
+  }
+  const keys = [...new Set([...periods.values()].flatMap((m) => [...m.keys()]))].sort();
+  const names = [...periods.keys()].sort();
+  const all = (key) => total(names.map((name) => periods.get(name).get(key) || 0));
+  const grand = total(keys.map(all));
+  console.log('Куда записаны часы: доля от всех записанных часов полугодия.');
+  printTable(['куда записаны часы', ...names, 'за всё время'], keys.map((key) => [
+    key,
+    ...names.map((name) => pct((periods.get(name).get(key) || 0) / total([...periods.get(name).values()]))),
+    pct(all(key) / grand),
+  ]));
+
+  const open = dump.items.filter((item) => WORK_TYPES.includes(item.type) && item.leaf && item.state !== 3 && item.hours > 0);
+  const stale = open.filter((item) => item.end !== null && item.end < lastLogDay(dump) - 45 * DAY);
+  const sample = dump.items.filter(inSample);
+  console.log(`\nНе в «Готово», но с часами: карточек ${open.length}, медиана ${num(quantile(open.map((item) => item.hours), 0.5))} ч, P80 ${num(quantile(open.map((item) => item.hours), 0.8))} ч.`);
+  console.log(`  Из них без записей времени последние 45 дней: ${stale.length}.`);
+  console.log(`Для сравнения, готовые карточки выборки: ${sample.length}, медиана ${num(quantile(sample.map((item) => item.hours), 0.5))} ч, P80 ${num(quantile(sample.map((item) => item.hours), 0.8))} ч.`);
+}
+
+function lastLogDay(dump) {
+  return Math.max(...dump.timeLogs.map((log) => Date.parse(log.for_date)));
+}
+
+// ---------- Таблицы классов ----------
+
+// Отметка «один человек»: в классе работал один исполнитель или один сделал больше 80% карточек.
+// Цифра такого класса — это цифра одного человека, в документ она не идёт.
+function printClasses(title, items, features) {
+  const table = classTable(items, features);
+  const shown = table.filter((row) => row.n >= MIN_CLASS);
+  console.log(`\n${title}`);
+  printTable([...features, 'N', 'P50', 'P80', 'P80−P50', 'P80/P50', 'среднее', 'один человек'], shown.map((row) => [
+    ...row.values, row.n, num(row.p50), num(row.p80), num(row.p80 - row.p50), num(row.p80 / row.p50), num(row.mean),
+    row.people < 2 || row.topShare > 0.8 ? 'да' : '',
+  ]));
+  const small = table.filter((row) => row.n < MIN_CLASS);
+  console.log(`  Классов меньше ${MIN_CLASS} карточек (без статистики): ${small.length}, в них карточек: ${total(small.map((row) => row.n))}.`);
+}
+
+function classes({ dump }) {
+  const sample = dump.items.filter(inSample);
+  printClasses('Класс = тип', sample, ['type']);
+  printClasses('Класс = тип × сложность', sample, ['type', 'complexity']);
+  printClasses('Класс = тип × пайплайн', sample, ['type', 'pipeline']);
+  printClasses('Класс = тип × пайплайн × сложность', sample, ['type', 'pipeline', 'complexity']);
+}
+
+// ---------- Что несёт разброс ----------
+
+function spread({ dump }) {
+  const sample = dump.items.filter(inSample);
+  const logHours = new Map(sample.map((item) => [item.id, Math.log(item.hours)]));
+  const residual = typeResiduals(sample);
+  const deviation = (values) => {
+    const m = total(values) / values.length;
+    return Math.sqrt(total(values.map((value) => (value - m) ** 2)) / (values.length - 1));
+  };
+  const typeShare = varianceShare(sample, (item) => logHours.get(item.id), (item) => item.type);
+  console.log(`Карточек: ${sample.length}. Тип объясняет ${pct(typeShare.share)} разброса логарифма часов.`);
+  console.log(`После вычета медианы типа типичное отклонение карточки — в ${num(Math.exp(deviation([...residual.values()])), 1)} раза в любую сторону.`);
+
+  const groupings = [
+    ['сложность', (item) => item.complexity],
+    ['пайплайн', (item) => item.pipeline],
+    ['исполнитель', (item) => item.performer],
+    ['тема', (item) => item.lane],
+    ['квартал начала работы', (item) => quarter(item.start)],
+    ['тема × квартал', (item) => `${item.lane}|${quarter(item.start)}`],
+    ['объект (стадии одного объекта)', (item) => item.objectId],
+    ...dump.tags.map((tag, index) => ({ tag, index, n: sample.filter((item) => item.tags.has(tag.id)).length }))
+      .filter(({ n }) => n >= 20 && n <= sample.length - 20)
+      .map(({ tag, index }) => [`метка ${index + 1}`, (item) => (item.tags.has(tag.id) ? 1 : 0)]),
+  ];
+  console.log('\nКакую долю оставшегося разброса (после типа) объясняет группировка:');
+  printTable(['группировка', 'доля', 'групп', 'карточек'], groupings.map(([name, groupOf]) => {
+    const result = varianceShare(sample, (item) => residual.get(item.id), groupOf);
+    return [name, pct(result.share), result.groups, result.cards];
+  }));
+
+  // Внутри объекта: остаётся ли что-то за человеком и сложностью, когда объект уже учтён.
+  // Если все стадии объекта делал один человек, его отклонения от среднего объекта в сумме дают ноль:
+  // такой объект ничего не говорит о человеке. Поэтому считаются только объекты с двумя и более исполнителями.
+  const byObject = new Map();
+  for (const item of sample) {
+    if (item.objectId === null) continue;
+    if (!byObject.has(item.objectId)) byObject.set(item.objectId, []);
+    byObject.get(item.objectId).push(item);
+  }
+  const objects = [...byObject.values()].filter((members) => members.length >= 2);
+  const mixed = objects.filter((members) => new Set(members.map((item) => item.performer)).size >= 2);
+  const objectMean = (item) => total(byObject.get(item.objectId).map((other) => residual.get(other.id))) / byObject.get(item.objectId).length;
+  console.log(`\nОбъектов с двумя и более карточками выборки: ${objects.length}; из них стадии делали разные люди: ${mixed.length} (карточек ${total(mixed.map((m) => m.length))}).`);
+  for (const [title, list] of [['Все такие объекты', objects.flat()], ['Только объекты с разными исполнителями', mixed.flat()]]) {
+    if (list.length < 2 * MIN_CLASS) continue;
+    const within = new Map(list.map((item) => [item.id, residual.get(item.id) - objectMean(item)]));
+    const share = (groupOf) => pct(varianceShare(list, (item) => within.get(item.id), groupOf).share);
+    console.log(`  ${title}, среднее объекта вычтено: исполнитель объясняет ${share((item) => item.performer)}, сложность — ${share((item) => item.complexity)}.`);
+  }
+  const itemById = new Map(dump.items.map((item) => [item.id, item]));
+  const staged = sample.filter((item) => item.objectId !== null && itemById.has(item.objectId));
+  console.log(`\nСложность стадии совпадает со сложностью её объекта: ${staged.filter((item) => item.complexity === itemById.get(item.objectId).complexity).length} из ${staged.length}.`);
+
+  // Хвост: чем карточки выше P80 своего типа отличаются от карточек не выше медианы.
+  const byType = new Map();
+  for (const item of sample) {
+    if (!byType.has(item.type)) byType.set(item.type, []);
+    byType.get(item.type).push(item.hours);
+  }
+  const position = (item) => {
+    const values = byType.get(item.type);
+    if (values.length < MIN_CLASS) return null;
+    if (item.hours > quantile(values, 0.8)) return 'выше P80';
+    return item.hours <= quantile(values, 0.5) ? 'не выше P50' : 'между';
+  };
+  console.log('\nХвост (карточки выше P80 своего типа) против обычных (не выше P50):');
+  printTable(
+    ['часть', 'карточек', 'доля часов со словами о правках', 'были возвраты', 'время писали двое и больше', 'сложность выше простой', 'дней от первой записи до последней'],
+    ['не выше P50', 'между', 'выше P80'].map((part) => {
+      const group = sample.filter((item) => position(item) === part);
+      const share = (test) => pct(group.filter(test).length / group.length);
+      const rework = group.filter((item) => item.reworkShare !== null).map((item) => item.reworkShare);
+      return [
+        part, group.length,
+        rework.length ? pct(total(rework) / rework.length) : '—',
+        group.length && group[0].returns !== null ? share((item) => item.returns >= 1) : '—',
+        share((item) => item.performers >= 2),
+        share((item) => item.complexity !== null && item.complexity !== 'Простая'),
+        num(quantile(group.map((item) => (item.end - item.start) / DAY), 0.5), 0),
+      ];
+    }),
+  );
+}
+
+// ---------- Проверка на истории ----------
+
+function models(dump) {
+  const sample = dump.items.filter(inSample);
+  const tagModels = dump.tags
+    .map((tag, index) => ({ tag, index, n: sample.filter((item) => item.tags.has(tag.id)).length }))
+    .filter(({ n }) => n >= 20 && n <= sample.length - 20)
+    .map(({ tag, index }) => ({ name: `тип + метка ${index + 1}`, levels: [['type', `tag:${tag.id}`], ['type'], []] }));
+  return [
+    { name: 'все карточки', levels: [[]] },
+    { name: BASE, levels: [['type'], []] },
+    { name: 'тип + сложность', levels: [['type', 'complexity'], ['type'], []] },
+    { name: 'тип + пайплайн', levels: [['type', 'pipeline'], ['type'], []] },
+    { name: 'тип + пайплайн + сложность', levels: [['type', 'pipeline', 'complexity'], ['type', 'complexity'], ['type'], []] },
+    { name: 'тип + тема', levels: [['type', 'lane'], ['type'], []] },
+    ...tagModels,
+    { name: 'тип, очистка по человеку', levels: [['type'], []], person: true },
+    { name: 'тип + сложность, очистка по человеку', levels: [['type', 'complexity'], ['type'], []], person: true },
+    { name: 'тип + калибр по сделанным стадиям', levels: [['type', 'calibre'], ['type'], []], derive: { calibre: 'siblings' } },
+    { name: 'тип + сложность + калибр по стадиям', levels: [['type', 'complexity', 'calibre'], ['type', 'complexity'], ['type'], []], derive: { calibre: 'siblings' } },
+    { name: 'тип, последние 20 карточек класса', levels: [['type'], []], recent: 20 },
+    { name: 'тип + сложность, последние 20', levels: [['type', 'complexity'], ['type'], []], recent: 20 },
+    { name: 'НЕЧЕСТНО: тип + корзины по факту карточки', levels: [['type', 'oracle'], ['type'], []], derive: { oracle: 'oracle' } },
+    { name: 'НЕЧЕСТНО: тип + калибр объекта по факту', levels: [['type', 'objectSize'], ['type'], []] },
+  ];
+}
+
+// Короткий набор для проверки настроек.
+const CORE = ['все карточки', BASE, 'тип + сложность', 'тип + сложность, последние 20', 'тип, очистка по человеку', 'НЕЧЕСТНО: тип + калибр объекта по факту'];
+
+const byMonth = (row) => month(row.start);
+
+// Вариант «лучше» или «хуже» базового, только если это видно при обоих способах перебора:
+// по объектам и по месяцам начала. Карточки одного месяца похожи, и перебор по месяцам строже.
+function verdict(rows, name) {
+  const byObject = compare(rows, name, BASE);
+  const monthly = compare(rows, name, BASE, { groupOf: byMonth });
+  let text = 'не различимо';
+  if (byObject.distinct && monthly.distinct && Math.sign(byObject.diff) === Math.sign(monthly.diff)) text = byObject.diff < 0 ? 'лучше' : 'хуже';
+  const range = (c) => `${Math.round(c.low * 100)}…${Math.round(c.high * 100)}%`;
+  return { diff: signed(byObject.diff), byObject: range(byObject), monthly: range(monthly), text };
+}
+
+function printScores(title, rows, list) {
+  console.log(`\n${title}. Проверено карточек: ${rows.length}.`);
+  if (!rows.length) return;
+  printTable(
+    ['вариант классов', 'факт ≤ P50', 'факт ≤ P80', '±30% от P50', '±50%', 'промах, раз', 'P80/P50', 'штраф', 'к базе', 'интервал по объектам', 'интервал по месяцам', 'вывод'],
+    list.map((model) => {
+      const s = score(rows, model.name);
+      const v = model.name === BASE ? { diff: '—', byObject: '—', monthly: '—', text: 'база' } : verdict(rows, model.name);
+      return [model.name, pct(s.below50), pct(s.below80), pct(s.within30), pct(s.within50), num(s.missFactor, 2), num(s.spread, 2), num(s.loss, 3), v.diff, v.byObject, v.monthly, v.text];
+    }),
+  );
+}
+
+// Вариант и база на одних и тех же карточках — только там, где у варианта нашёлся свой подробный класс.
+// Остальные карточки вариант предсказывает так же, как более крупный класс, и разницы там быть не может.
+function printOwnClass(rows, list) {
+  console.log('\nТолько карточки, где у варианта набрался свой подробный класс (не меньше 5 карточек в истории):');
+  printTable(
+    ['вариант классов', 'карточек', 'доля', 'промах варианта, раз', 'промах базы, раз', 'штраф варианта', 'штраф базы', 'к базе', 'интервал по месяцам', 'вывод'],
+    list.filter((model) => model.name !== BASE && model.levels.length > 1).map((model) => {
+      const own = rows.filter((row) => row.predictions[model.name].level === 0);
+      if (own.length < 2 * MIN_CLASS) return [model.name, own.length, pct(own.length / rows.length), '—', '—', '—', '—', '—', '—', 'мало карточек'];
+      const mine = score(own, model.name);
+      const base = score(own, BASE);
+      const c = compare(own, model.name, BASE, { groupOf: byMonth });
+      const text = c.distinct ? (c.diff < 0 ? 'лучше' : 'хуже') : 'не различимо';
+      return [model.name, own.length, pct(own.length / rows.length), num(mine.missFactor, 2), num(base.missFactor, 2), num(mine.loss, 3), num(base.loss, 3), signed(c.diff), `${Math.round(c.low * 100)}…${Math.round(c.high * 100)}%`, text];
+    }),
+  );
+}
+
+function backtestCommand({ dump }) {
+  const list = models(dump);
+  const sample = dump.items.filter(inSample);
+
+  const rolling = backtest(dump.items, list);
+  printScores('Скользящая проверка: каждая карточка предсказана по карточкам, работа над которыми закончилась до её начала', rolling, list);
+  printOwnClass(rolling, list);
+
+  console.log(`\nКлассы «${BASE}» по кварталу начала работы: насколько прогноз держится во времени.`);
+  const quarters = [...new Set(rolling.map((row) => quarter(row.start)))].sort();
+  printTable(['квартал', 'карточек', 'факт ≤ P50', 'факт ≤ P80', 'медиана факт / P50'], quarters.map((name) => {
+    const rows = rolling.filter((row) => quarter(row.start) === name);
+    const s = score(rows, BASE);
+    return [name, rows.length, pct(s.below50), pct(s.below80), num(quantile(rows.map((row) => row.actual / row.predictions[BASE].p50), 0.5), 2)];
+  }));
+
+  const ends = sample.map((item) => item.end).sort((a, b) => a - b);
+  const freezeAt = ends[Math.floor(ends.length * 0.6)];
+  const frozen = backtest(dump.items, list, { freezeAt });
+  printScores(`Один разрез: история до ${new Date(freezeAt).toISOString().slice(0, 10)}, проверка на карточках, начатых позже`, frozen, list);
+
+  console.log(`\nПакеты: сумма факта против суммы прогнозов (скользящая проверка, классы «${BASE}»).`);
+  for (const [title, groupOf, minSize] of [
+    ['Объект (стадии одного объекта, 3 и больше)', (row) => row.object, 3],
+    ['Месяц начала работы (10 и больше карточек)', byMonth, 10],
+  ]) {
+    const b = bundles(rolling, BASE, groupOf, { minSize });
+    console.log(`  ${title}: пакетов ${b.bundles}, карточек ${b.cards}.`);
+    console.log(`    Факт к сумме P50: медиана ${num(b.actualToP50, 2)}, по всем пакетам вместе ${num(b.totalActualToP50, 2)}. Факт к сумме средних: медиана ${num(b.actualToMean, 2)}, вместе ${num(b.totalActualToMean, 2)}.`);
+    console.log(`    Уложились в сумму P50: ${pct(b.belowP50)}, в сумму средних: ${pct(b.belowMean)}, в сумму P80: ${pct(b.belowP80)}.`);
+  }
+  const months = new Map();
+  for (const row of rolling) {
+    if (!months.has(byMonth(row))) months.set(byMonth(row), []);
+    months.get(byMonth(row)).push(row);
+  }
+  const monthly = [...months.entries()].filter(([, rows]) => rows.length >= 10).sort();
+  const of = (rows, key, name = BASE) => total(rows.map((row) => row.predictions[name][key]));
+  console.log('  Месяцы по порядку: сумма факта к сумме прогнозов.');
+  printTable(['месяц', 'карточек', 'факт / сумма P50', 'факт / сумма средних', 'факт / сумма P80'], monthly.map(([, rows], index) => {
+    const actual = total(rows.map((row) => row.actual));
+    return [index + 1, rows.length, num(actual / of(rows, 'p50'), 2), num(actual / of(rows, 'mean'), 2), num(actual / of(rows, 'p80'), 2)];
+  }));
+  const ratios = monthly.map(([, rows]) => total(rows.map((row) => row.actual)) / of(rows, 'mean'));
+  console.log(`  Факт к сумме средних по месяцам: от ${num(Math.min(...ratios), 2)} до ${num(Math.max(...ratios), 2)}, P20 ${num(quantile(ratios, 0.2), 2)}, медиана ${num(quantile(ratios, 0.5), 2)}, P80 ${num(quantile(ratios, 0.8), 2)}.`);
+  const miss = (key, name) => num(Math.exp(quantile(monthly.map(([, rows]) => Math.abs(Math.log(total(rows.map((row) => row.actual)) / of(rows, key, name)))), 0.5)), 2);
+  console.log('  Типичный промах суммы месяца, раз:');
+  printTable(['вариант классов', 'по сумме средних', 'по сумме P50'], list.filter((model) => CORE.includes(model.name)).map((model) => [model.name, miss('mean', model.name), miss('p50', model.name)]));
+
+  const stability = personStability(dump.items, [['type'], []]);
+  console.log('\nКоэффициент человека (часы к медиане класса «тип»): ранняя половина истории против поздней.');
+  console.log(`  Людей с 8 и более карточками в обеих половинах: ${stability.people}. Совпадение порядка (корреляция рангов): ${num(stability.correlation, 2)}. ` +
+    `По ту же сторону от единицы: ${pct(stability.sameSide)}. Типичный сдвиг коэффициента между половинами: в ${num(stability.typicalShift, 2)} раза.`);
+  if (stability.range) {
+    console.log(`  Разброс коэффициентов у людей с 16 и более карточками (${stability.range.people} чел.): от ${num(stability.range.min, 2)} до ${num(stability.range.max, 2)}.`);
+  }
+
+  // Люди оценивали сами: только карточки, где есть оценка в часах.
+  const itemById = new Map(dump.items.map((item) => [item.id, item]));
+  const estimated = rolling.filter((row) => itemById.get(row.id).estimate).map((row) => ({ row, estimate: itemById.get(row.id).estimate }));
+  if (estimated.length >= MIN_CLASS) {
+    const within = (test) => pct(estimated.filter(test).length / estimated.length);
+    const periods = new Set(estimated.map(({ row }) => half(row.start)));
+    console.log(`\nКарточки с оценкой человека среди проверенных: ${estimated.length} (полугодий начала: ${periods.size}).`);
+    console.log(`  Оценка человека: в ±30% — ${within(({ row, estimate }) => Math.abs(row.actual / estimate - 1) <= 0.3)}, факт не выше оценки — ${within(({ row, estimate }) => row.actual <= estimate)}.`);
+    console.log(`  P50 класса «${BASE}»: в ±30% — ${within(({ row }) => Math.abs(row.actual / row.predictions[BASE].p50 - 1) <= 0.3)}, факт не выше P50 — ${within(({ row }) => row.actual <= row.predictions[BASE].p50)}.`);
+  }
+}
+
+// ---------- Те же выводы при других настройках ----------
+
+function sensitivity({ dump }) {
+  const list = models(dump).filter((model) => CORE.includes(model.name));
+  const show = (title, items, options) => {
+    const rows = backtest(items, list, options);
+    console.log(`\n${title}. Проверено карточек: ${rows.length}.`);
+    printTable(['вариант классов', 'факт ≤ P50', 'факт ≤ P80', 'промах, раз', 'штраф', 'к базе', 'интервал по месяцам', 'вывод'], list.map((model) => {
+      const s = score(rows, model.name);
+      const v = model.name === BASE ? { diff: '—', monthly: '—', text: 'база' } : verdict(rows, model.name);
+      return [model.name, pct(s.below50), pct(s.below80), num(s.missFactor, 2), num(s.loss, 3), v.diff, v.monthly, v.text];
+    }));
+  };
+  show('Основная настройка: класс от 5 карточек, история от 30', dump.items, {});
+  show('Класс от 10 карточек', dump.items, { minClass: 10 });
+  show('Класс от 15 карточек', dump.items, { minClass: 15 });
+  show('История от 100 карточек', dump.items, { minHistory: 100 });
+  show('Коэффициент человека сжат слабее (вес единицы — 2 карточки)', dump.items, { shrink: 2 });
+
+  if (dump.timeLogs) {
+    // Карточки, которые не перевели в «Готово», но по которым 45 дней нет записей времени: считаем их законченными.
+    const cutoff = lastLogDay(dump) - 45 * DAY;
+    let added = 0;
+    const widened = withObjectSize(dump.items.map((item) => {
+      const stale = WORK_TYPES.includes(item.type) && item.leaf && item.state !== 3 && item.hours > 0 && item.end !== null && item.end < cutoff;
+      if (stale) added += 1;
+      return stale ? { ...item, state: 3 } : { ...item };
+    }));
+    show(`Вместе с карточками без записей времени последние 45 дней (добавлено ${added})`, widened, {});
+  }
+}
+
+// ---------- Люди: только в локальный файл ----------
+
+function people({ dump, dir }) {
+  const sample = dump.items.filter(inSample).sort((a, b) => a.end - b.end);
+  const names = new Map(dump.users.map((user) => [user.id, user.full_name]));
+  for (const card of dump.cards) for (const member of card.members || []) if (!names.has(member.user_id)) names.set(member.user_id, member.full_name);
+  for (const log of dump.timeLogs || []) if (log.user && !names.has(log.user_id)) names.set(log.user_id, log.user.full_name);
+
+  const levels = [['type'], []];
+  const middle = Math.floor(sample.length / 2);
+  const all = personFactors(sample, levels);
+  const early = personFactors(sample.slice(0, middle), levels);
+  const late = personFactors(sample.slice(middle), levels);
+  const round = (entry) => (entry ? { cards: entry.n, factor: Number(entry.factor.toFixed(2)) } : null);
+  const rows = [...all.entries()].sort((a, b) => b[1].n - a[1].n).map(([person, entry]) => ({
+    person: names.get(person) || `id ${person}`,
+    ...round(entry),
+    early: round(early.get(person)),
+    late: round(late.get(person)),
+  }));
+  const out = path.join(dir, 'rcf');
+  mkdirSync(out, { recursive: true });
+  writeFileSync(path.join(out, 'people.json'), JSON.stringify({
+    note: 'Коэффициент — во сколько раз часы человека обычно расходятся с медианой класса «тип». Больше 1 — дольше медианы. Сжат к 1 при малом числе карточек. Это не оценка человека: в коэффициенте смешаны скорость, размер объектов, которые ему доставались, и привычка записывать время. Проверка на истории не показала, что коэффициент улучшает прогноз.',
+    people: rows,
+  }, null, 2), 'utf8');
+  const tagIndex = dump.tags.map((tag, index) => ({ number: index + 1, name: tag.name }));
+  writeFileSync(path.join(out, 'tag-numbers.json'), JSON.stringify(tagIndex, null, 2), 'utf8');
+  console.log(`Записано в папку выгрузки, подпапка rcf: people.json (людей: ${rows.length}) и tag-numbers.json (меток: ${tagIndex.length}). На экран имена не выводятся.`);
+}
+
+async function main() {
+  const commands = { map, coverage, classes, spread, backtest: backtestCommand, sensitivity, people };
+  const args = parseArgs(process.argv.slice(2));
+  if (!commands[args.command]) throw new Error(`Команда: ${Object.keys(commands).join(' | ')}`);
+  commands[args.command]({ dump: loadDump(args.dir), dir: args.dir });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}

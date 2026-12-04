@@ -1,74 +1,138 @@
-// Разовая выгрузка справочных данных из Kaiten. Только читает: все запросы — GET.
+// Выгрузка справочных данных из Kaiten. Только читает: все запросы — GET.
 //
-// Запуск из корня репозитория:
-//   node --env-file=.env tools/kaiten/export.mjs probe     проверить подключение
-//   node --env-file=.env tools/kaiten/export.mjs dump      сохранить данные в data/kaiten/
-//   node --env-file=.env tools/kaiten/export.mjs summary   показать сводку без имён и названий объектов
+// Запуск из корня репозитория (файл с ключами передаётся node, агент его не читает):
+//   node --env-file=<файл .env> tools/kaiten/export.mjs probe                    проверить подключение
+//   node --env-file=<файл .env> tools/kaiten/export.mjs dump --dir <папка>       сохранить справочники и карточки
+//   node --env-file=<файл .env> tools/kaiten/export.mjs timelogs --dir <папка>   досохранить записи времени
+//   node --env-file=<файл .env> tools/kaiten/export.mjs history --dir <папка>    досохранить историю перемещений
+//   node tools/kaiten/export.mjs summary --dir <папка>                           сводка без имён и названий объектов
 //
 // Нужны переменные KAITEN_DOMAIN, KAITEN_SPACE_ID, KAITEN_TOKEN (см. .env.example).
+// KAITEN_DOMAIN — имя до .kaiten.ru или адрес целиком: программа понимает оба варианта.
+// Папка по умолчанию — data/kaiten. Каждая выгрузка кладётся в свою папку с датой:
+// существующие файлы программа не перезаписывает и останавливается.
 // Папка data/ в репозиторий не попадает: в ней настоящие данные студии.
+// Адрес Kaiten и ключ программа не печатает нигде, в том числе в сообщениях об ошибках.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const { KAITEN_DOMAIN, KAITEN_SPACE_ID, KAITEN_TOKEN } = process.env;
-// Сводка читает только сохранённые файлы, ключ ей не нужен.
-if (process.argv[2] !== 'summary' && (!KAITEN_DOMAIN || !KAITEN_TOKEN)) {
-  console.error('Не заданы KAITEN_DOMAIN и KAITEN_TOKEN.');
-  process.exit(1);
-}
-
-const BASE = `https://${KAITEN_DOMAIN}.kaiten.ru/api/latest`;
-const OUT = path.resolve('data', 'kaiten');
 const PAGE = 100;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function get(route, params = {}) {
-  const url = new URL(BASE + route);
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${KAITEN_TOKEN}`, Accept: 'application/json' },
-    });
-    if (response.status === 429) {
-      await sleep(1500 * attempt);
-      continue;
+// «studio» → https://studio.kaiten.ru/api/latest; адрес целиком (с https:// и без) тоже годится.
+export function baseUrl(domain) {
+  const host = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  if (!/^[a-z0-9.-]+$/i.test(host)) throw new Error('KAITEN_DOMAIN: ожидается имя до .kaiten.ru или адрес Kaiten.');
+  return `https://${host.includes('.') ? host : `${host}.kaiten.ru`}/api/latest`;
+}
+
+export function parseArgs(argv) {
+  const args = { command: argv[0], dir: path.join('data', 'kaiten') };
+  for (let i = 1; i < argv.length; i += 1) {
+    if (argv[i] === '--dir' && argv[i + 1]) {
+      args.dir = argv[i + 1];
+      i += 1;
+    } else {
+      throw new Error(`Неизвестный параметр: ${argv[i]}`);
     }
-    const text = await response.text();
-    let body;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = null;
-    }
-    await sleep(250);
-    return { status: response.status, body, length: text.length };
   }
-  return { status: 429, body: null, length: 0 };
+  args.dir = path.resolve(args.dir);
+  return args;
 }
 
-async function getAll(route, params = {}) {
-  const rows = [];
-  for (let offset = 0; ; offset += PAGE) {
-    const { status, body } = await get(route, { ...params, limit: PAGE, offset });
-    if (status !== 200 || !Array.isArray(body)) {
-      if (offset === 0) return { status, rows: null };
-      break;
+// Клиент только с GET. fetchImpl и pause подменяются в тестах.
+export function createClient({ domain, token, fetchImpl = fetch, pause = 120 }) {
+  const base = baseUrl(domain);
+
+  async function get(route, params = {}) {
+    const url = new URL(base + route);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    for (let attempt = 1; attempt <= 6; attempt += 1) {
+      let response;
+      try {
+        response = await fetchImpl(url, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        });
+      } catch {
+        // Текст сетевой ошибки содержит адрес Kaiten, поэтому наружу он не выходит.
+        if (attempt < 6) {
+          await sleep(pause * 10 * attempt);
+          continue;
+        }
+        return { status: 0, body: null };
+      }
+      if (response.status === 429 || response.status >= 500) {
+        await sleep(pause * 10 * attempt);
+        continue;
+      }
+      const text = await response.text();
+      let body;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null;
+      }
+      await sleep(pause);
+      return { status: response.status, body };
     }
-    rows.push(...body);
-    if (body.length < PAGE) break;
+    return { status: 429, body: null };
   }
-  return { status: 200, rows };
+
+  // Все страницы списка. Любой сбой посреди списка — ошибка: молча обрезанный список хуже отказа.
+  async function getAll(route, params = {}, { pageSize = PAGE } = {}) {
+    const rows = [];
+    let previousFirst = null;
+    for (let offset = 0; ; offset += pageSize) {
+      const { status, body } = await get(route, { ...params, limit: pageSize, offset });
+      if (status !== 200 || !Array.isArray(body)) {
+        throw new Error(`${route}: ответ ${status} на смещении ${offset}, список не получен целиком.`);
+      }
+      const first = body.length ? JSON.stringify(body[0]?.id ?? body[0]) : null;
+      if (offset > 0 && first !== null && first === previousFirst) {
+        throw new Error(`${route}: смещение не действует, страницы повторяются.`);
+      }
+      previousFirst = first;
+      rows.push(...body);
+      if (body.length < pageSize) break;
+    }
+    return rows;
+  }
+
+  return { get, getAll };
 }
 
-function save(name, data) {
-  mkdirSync(OUT, { recursive: true });
-  writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify(data, null, 2), 'utf8');
+export function saveTo(dir, name, data) {
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${name}.json`);
+  if (existsSync(file)) {
+    throw new Error(`Файл ${name}.json в этой папке уже есть. Выгрузки не перезаписываются: укажите новую папку через --dir.`);
+  }
+  writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
 }
 
-function load(name) {
-  const file = path.join(OUT, `${name}.json`);
+export function loadFrom(dir, name) {
+  const file = path.join(dir, `${name}.json`);
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+}
+
+// Сверка: сумма записей времени по карточке против счётчика time_spent_sum у самой карточки.
+// Счётчик родителя может включать время подзадач, поэтому листья и родители считаются отдельно.
+export function reconcile(cards, logs) {
+  const sums = new Map();
+  for (const log of logs) sums.set(log.card_id, (sums.get(log.card_id) || 0) + (log.time_spent || 0));
+  const known = new Set(cards.map((card) => card.id));
+  const result = { leafMatched: 0, leafMismatched: 0, parentMatched: 0, parentMismatched: 0, logsOutsideDump: 0 };
+  for (const card of cards) {
+    const logged = sums.get(card.id) || 0;
+    const counter = card.time_spent_sum || 0;
+    if (!logged && !counter) continue;
+    const kind = card.children_count > 0 ? 'parent' : 'leaf';
+    result[`${kind}${logged === counter ? 'Matched' : 'Mismatched'}`] += 1;
+  }
+  for (const log of logs) if (!known.has(log.card_id)) result.logsOutsideDump += 1;
+  return result;
 }
 
 function shape(body) {
@@ -80,28 +144,34 @@ function shape(body) {
   return 'не JSON';
 }
 
-async function probe() {
+async function probe({ client, spaceId }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const routes = [
     ['/users/current', {}],
     ['/users', { limit: 1 }],
     ['/spaces', {}],
-    [`/spaces/${KAITEN_SPACE_ID}`, {}],
-    [`/spaces/${KAITEN_SPACE_ID}/boards`, {}],
+    [`/spaces/${spaceId}`, {}],
+    [`/spaces/${spaceId}/boards`, {}],
     ['/card-types', {}],
     ['/tags', { limit: 1 }],
     ['/user-roles', {}],
     ['/company/groups', {}],
     ['/company/custom-properties', {}],
-    ['/cards', { space_id: KAITEN_SPACE_ID, limit: 1 }],
-    ['/time-logs', { limit: 1 }],
+    ['/cards', { space_id: spaceId, limit: 1 }],
+    ['/time-logs', { from: monthAgo, to: today, limit: 1 }],
   ];
   for (const [route, params] of routes) {
-    const { status, body } = await get(route, params);
-    console.log(`${status}  ${route}  ${status === 200 ? shape(body) : ''}`);
+    const { status, body } = await client.get(route, params);
+    // У объекта печатаются только названия полей, у списка — длина и названия полей: значений нет.
+    console.log(`${status}  ${route.replace(String(spaceId), '<space>')}  ${status === 200 ? shape(body) : ''}`);
   }
 }
 
-async function dump() {
+async function dump({ client, dir }) {
+  if (existsSync(path.join(dir, 'cards.json'))) {
+    throw new Error('В этой папке уже лежит выгрузка. Укажите новую папку через --dir.');
+  }
   const simple = {
     users: '/users',
     card_types: '/card-types',
@@ -110,36 +180,89 @@ async function dump() {
     groups: '/company/groups',
     custom_properties: '/company/custom-properties',
   };
+  const saved = {};
   for (const [name, route] of Object.entries(simple)) {
-    const { status, rows } = await getAll(route);
-    if (rows) save(name, rows);
-    console.log(`${status}  ${route}  ${rows ? `${rows.length} шт.` : 'не получено'}`);
+    const rows = await client.getAll(route);
+    saveTo(dir, name, rows);
+    saved[name] = rows;
+    console.log(`200  ${route}  ${rows.length} шт.`);
   }
 
-  const { status: spacesStatus, body: spaces } = await get('/spaces');
-  if (spacesStatus !== 200 || !Array.isArray(spaces)) {
-    console.log(`${spacesStatus}  /spaces  не получено`);
-    return;
+  // Значения полей с выбором (например, «Сложность»): без них номера значений в карточках не расшифровать.
+  const values = {};
+  for (const property of saved.custom_properties.filter((p) => p.type === 'select')) {
+    values[property.id] = await client.getAll(`/company/custom-properties/${property.id}/select-values`);
   }
-  save('spaces', spaces);
+  saveTo(dir, 'custom_property_values', values);
+  console.log(`200  значения полей с выбором: полей ${Object.keys(values).length}`);
+
+  const { status: spacesStatus, body: spaces } = await client.get('/spaces');
+  if (spacesStatus !== 200 || !Array.isArray(spaces)) throw new Error(`/spaces: ответ ${spacesStatus}.`);
+  saveTo(dir, 'spaces', spaces);
   console.log(`200  /spaces  ${spaces.length} шт.`);
 
   const boards = [];
   const cards = [];
-  for (const space of spaces) {
-    const boardsResult = await get(`/spaces/${space.id}/boards`);
-    const spaceBoards = Array.isArray(boardsResult.body) ? boardsResult.body : [];
-    boards.push(...spaceBoards.map((board) => ({ ...board, space_id: space.id })));
+  for (const [index, space] of spaces.entries()) {
+    const boardsResult = await client.get(`/spaces/${space.id}/boards`);
+    if (boardsResult.status !== 200 || !Array.isArray(boardsResult.body)) {
+      throw new Error(`Доски пространства ${index + 1}: ответ ${boardsResult.status}.`);
+    }
+    boards.push(...boardsResult.body.map((board) => ({ ...board, space_id: space.id })));
     for (const condition of [1, 2]) {
-      const { rows } = await getAll('/cards', { space_id: space.id, condition });
-      const list = rows || [];
+      const list = await client.getAll('/cards', { space_id: space.id, condition });
       cards.push(...list);
-      console.log(`     пространство ${space.id}: ${condition === 1 ? 'активных' : 'архивных'} карточек ${list.length}`);
+      console.log(`     пространство ${index + 1}: ${condition === 1 ? 'активных' : 'архивных'} карточек ${list.length}`);
     }
   }
-  save('boards', boards);
-  save('cards', cards);
-  console.log(`Досок: ${boards.length}, карточек: ${cards.length}. Файлы лежат в data/kaiten/.`);
+  saveTo(dir, 'boards', boards);
+  saveTo(dir, 'cards', cards);
+  saveTo(dir, 'dump_info', { dumped_at: new Date().toISOString(), cards: cards.length, boards: boards.length });
+  console.log(`Досок: ${boards.length}, карточек: ${cards.length}.`);
+}
+
+// Досохраняет к выгрузке список по каждой карточке: записи времени или историю перемещений.
+async function perCard({ client, dir, name, route, cardFilter, label }) {
+  const cards = loadFrom(dir, 'cards');
+  if (!cards) throw new Error('В папке нет cards.json: сначала выполните dump в эту же папку.');
+  if (existsSync(path.join(dir, `${name}.json`))) {
+    throw new Error(`Файл ${name}.json в этой папке уже есть. Выгрузки не перезаписываются.`);
+  }
+  const targets = cards.filter(cardFilter);
+  const rows = [];
+  for (const [index, card] of targets.entries()) {
+    const list = await client.getAll(route(card));
+    rows.push(...list.map((row) => ({ ...row, card_id: row.card_id ?? card.id })));
+    if ((index + 1) % 100 === 0) console.log(`     карточек пройдено: ${index + 1} из ${targets.length}`);
+  }
+  saveTo(dir, name, rows);
+  console.log(`${label}: карточек ${targets.length}, строк ${rows.length}.`);
+  return { cards, rows };
+}
+
+async function timelogs({ client, dir }) {
+  const { cards, rows } = await perCard({
+    client,
+    dir,
+    name: 'time_logs',
+    route: (card) => `/cards/${card.id}/time-logs`,
+    cardFilter: (card) => card.time_spent_sum > 0,
+    label: 'Записи времени',
+  });
+  const check = reconcile(cards, rows);
+  console.log(`Сверка с счётчиком карточки. Без подзадач: совпало ${check.leafMatched}, расходится ${check.leafMismatched}. ` +
+    `С подзадачами: совпало ${check.parentMatched}, расходится ${check.parentMismatched}.`);
+}
+
+async function history({ client, dir }) {
+  await perCard({
+    client,
+    dir,
+    name: 'location_history',
+    route: (card) => `/cards/${card.id}/location-history`,
+    cardFilter: (card) => card.time_spent_sum > 0 || card.state > 1,
+    label: 'История перемещений',
+  });
 }
 
 const ABSENCE = /отпуск|отсутств|больнич|отгул|выходн|vacation|holiday|sick|day[ -]?off|absence|pto\b/i;
@@ -162,7 +285,8 @@ function printCounts(title, entries, limit = 60) {
 
 // Сводка не печатает имён людей и названий объектов, досок, тем и пространств:
 // только счётчики, названия столбцов, типов карточек и повторяющиеся названия подзадач.
-function summary() {
+function summary({ dir }) {
+  const load = (name) => loadFrom(dir, name);
   const users = load('users') || [];
   const cards = load('cards') || [];
   const boards = load('boards') || [];
@@ -190,6 +314,8 @@ function summary() {
   console.log(`\nКарточек: ${cards.length}. Активных: ${active.length}, архивных: ${cards.length - active.length}.`);
   console.log(`С подзадачами: ${parents.length}. Подзадач: ${children.length}. Без связей: ${cards.filter((c) => !c.parents_count && !c.children_count).length}.`);
   console.log(`Со сроком: ${cards.filter((card) => card.due_date).length}. С записанным временем: ${cards.filter((card) => card.time_spent_sum > 0).length}.`);
+  const logs = load('time_logs');
+  if (logs) console.log(`Записей времени: ${logs.length}.`);
 
   printCounts('Типы карточек: все карточки', countBy(cards, (card) => typeName.get(card.type_id) || `тип ${card.type_id}`));
   printCounts('Типы карточек: только подзадачи', countBy(children, (card) => typeName.get(card.type_id) || `тип ${card.type_id}`));
@@ -210,12 +336,26 @@ function summary() {
   console.log(`  Карточек с такими словами в названии: ${absenceCards.length}; из них со сроком в будущем: ${absenceCards.filter((c) => c.due_date && c.due_date > today).length}`);
 }
 
-const command = process.argv[2];
-const commands = { probe, dump, summary };
-if (!commands[command]) {
-  console.error(`Команда: ${Object.keys(commands).join(' | ')}`);
-  process.exit(1);
-}
-await commands[command]();
+async function main() {
+  const commands = { probe, dump, timelogs, history, summary };
+  const args = parseArgs(process.argv.slice(2));
+  if (!commands[args.command]) throw new Error(`Команда: ${Object.keys(commands).join(' | ')}`);
 
-export { get, getAll, save, load, shape };
+  // Сводка читает только сохранённые файлы, ключ ей не нужен.
+  let client = null;
+  if (args.command !== 'summary') {
+    const { KAITEN_DOMAIN, KAITEN_TOKEN } = process.env;
+    if (!KAITEN_DOMAIN || !KAITEN_TOKEN) throw new Error('Не заданы KAITEN_DOMAIN и KAITEN_TOKEN.');
+    client = createClient({ domain: KAITEN_DOMAIN, token: KAITEN_TOKEN });
+  }
+  await commands[args.command]({ client, dir: args.dir, spaceId: process.env.KAITEN_SPACE_ID });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
