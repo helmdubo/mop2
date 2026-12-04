@@ -758,10 +758,15 @@ function objectsCommand({ dump }) {
   console.log('\nДоли стадий в часах объекта (объекты выборки, где время записано хотя бы на две стадии).');
   const shares = stageShares(sample);
   const check = shareCheck(sample);
-  printTable(['стадия', 'объектов', 'доля: четверть', 'медиана', 'три четверти', 'промах, если часы объекта известны, раз'], [...shares.entries()]
-    .filter(([, rows]) => rows.length >= MIN_CLASS).sort((a, b) => b[1].length - a[1].length).map(([type, rows]) => [
-      type, rows.length, ...[0.25, 0.5, 0.75].map((p) => pct(quantile(rows.map((row) => row.share), p))), check.has(type) ? num(check.get(type).miss, 2) : '—',
-    ]));
+  printTable(
+    ['стадия', 'объектов', 'доля: четверть', 'медиана', 'три четверти', 'промах, раз: доля × часы всего объекта', 'отношение × часы остального объекта', 'просто медиана стадии'],
+    [...shares.entries()].filter(([, rows]) => rows.length >= MIN_CLASS).sort((a, b) => b[1].length - a[1].length).map(([type, rows]) => {
+      const c = check.get(type);
+      return [type, rows.length, ...[0.25, 0.5, 0.75].map((p) => pct(quantile(rows.map((row) => row.share), p))),
+        c ? num(c.miss, 2) : '—', c ? num(c.byRest, 2) : '—', c ? num(c.byMedian, 2) : '—'];
+    }),
+  );
+  console.log('  Все три прогноза — «без одной» и на одних и тех же объектах. В часах всего объекта сидит сама стадия, поэтому честнее средний столбец.');
 
   const match = (field) => {
     const pairs = sample.flatMap((object) => object.members.filter((stage) => stage.hours > 0).map((stage) => [stage[field], object[field]]));

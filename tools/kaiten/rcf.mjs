@@ -687,14 +687,28 @@ export function stageShares(objects, { minStages = 2 } = {}) {
 export function shareCheck(objects, { minClass = MIN_CLASS, minStages = 2 } = {}) {
   const shares = stageShares(objects, { minStages });
   const result = new Map();
+  // Три прогноза одной и той же стадии на одних и тех же объектах:
+  //   byShare  — обычная доля × часы всего объекта. В часах объекта сидит сама стадия, поэтому
+  //              у крупных стадий этот прогноз отчасти подглядывает в ответ;
+  //   byRest   — обычное отношение стадии к остальному объекту × часы остального объекта:
+  //              то же самое без подглядывания;
+  //   byMedian — просто медиана часов этой стадии у других объектов: с чем сравнивать.
+  const typical = (errors) => Math.exp(quantile(errors, 0.5));
   for (const [type, rows] of shares) {
-    const errors = [];
+    const byShare = [];
+    const byRest = [];
+    const byMedian = [];
     for (const row of rows) {
-      const others = rows.filter((other) => other.object !== row.object).map((other) => other.share);
+      const others = rows.filter((other) => other.object !== row.object);
       if (others.length < minClass) continue;
-      errors.push(Math.abs(Math.log(row.hours / (quantile(others, 0.5) * row.total))));
+      const error = (forecast) => Math.abs(Math.log(row.hours / forecast));
+      byShare.push(error(quantile(others.map((other) => other.share), 0.5) * row.total));
+      byRest.push(error(quantile(others.map((other) => other.hours / (other.total - other.hours)), 0.5) * (row.total - row.hours)));
+      byMedian.push(error(quantile(others.map((other) => other.hours), 0.5)));
     }
-    if (errors.length >= minClass) result.set(type, { n: errors.length, miss: Math.exp(quantile(errors, 0.5)) });
+    if (byShare.length >= minClass) {
+      result.set(type, { n: byShare.length, miss: typical(byShare), byRest: typical(byRest), byMedian: typical(byMedian) });
+    }
   }
   return result;
 }

@@ -379,6 +379,8 @@ describe('objects', () => {
     const check = shareCheck(buildObjects(many));
     assert.equal(check.get('lod00').n, 8);
     assert.ok(Math.abs(check.get('lod00').miss - 1) < 1e-9, 'shares are identical, so the forecast is exact');
+    assert.ok(Math.abs(check.get('lod00').byRest - 1) < 1e-9, 'the same holds when the stage is forecast from the rest of the object');
+    assert.ok(check.get('lod00').byMedian > 1.5, 'the plain median of the stage ignores the object size and misses');
   });
 });
 
