@@ -157,12 +157,13 @@ function map({ dump }) {
     const days = (values) => [0.25, 0.5, 0.75].map((p) => Math.round(quantile(values, p))).join(' / ');
     console.log('  Даты столбцов против записей времени, дни (четверть / медиана / три четверти):');
     console.log(`    от последней записи до перевода в «Готово»: ${days(sample.map((item) => (item.done - item.end) / DAY))};`);
-    console.log(`    от перевода в работу до первой записи: ${days(sample.map((item) => (item.start - item.moved) / DAY))};`);
+    console.log(`    от перевода в работу до первой записи: ${days(sample.filter((item) => item.moved !== null).map((item) => (item.start - item.moved) / DAY))};`);
     console.log(`    от первой записи до последней: ${days(sample.map((item) => (item.end - item.start) / DAY))}.`);
     const closing = new Map();
     for (const item of sample) closing.set(month(item.done), (closing.get(month(item.done)) || 0) + 1);
-    const top = [...closing.values()].sort((a, b) => b - a).slice(0, 3);
-    console.log(`    месяцев, когда карточки переводили в «Готово»: ${closing.size}; на три самых больших приходится ${top.join(' + ')} карточек из ${sample.length}.`);
+    const ranked = [...closing.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const top = ranked.map(([, count]) => count);
+    console.log(`    месяцев, когда карточки переводили в «Готово»: ${closing.size}; на три самых больших (${ranked.map(([name]) => name).join(', ')}) приходится ${top.join(' + ')} карточек из ${sample.length}.`);
   } else {
     console.log('\nЗаписей времени в выгрузке нет: исполнителем считается ответственный карточки, датами — даты столбцов.');
   }
@@ -200,7 +201,7 @@ function map({ dump }) {
   if (dump.descriptions) {
     const text = new Map(dump.descriptions.map((row) => [row.card_id, row.description]));
     const described = objects.filter((item) => text.has(item.id));
-    console.log(`  Тексты описаний выгружены. У объектов с описанием (${described.length}) длина текста, символов (четверть / медиана / три четверти): ${[0.25, 0.5, 0.75].map((p) => Math.round(quantile(described.map((item) => text.get(item.id).length), p))).join(' / ')}.`);
+    console.log(`  Тексты описаний выгружены: карточек с текстом ${dump.descriptions.length}. У объектов с описанием (${described.length}) длина текста, символов (четверть / медиана / три четверти): ${[0.25, 0.5, 0.75].map((p) => Math.round(quantile(described.map((item) => text.get(item.id).length), p))).join(' / ')}.`);
     console.log('  В скольких описаниях объектов встречается:');
     for (const [name, pattern] of DESCRIPTION_SIGNS) console.log(`    ${name}: ${described.filter((item) => pattern.test(text.get(item.id))).length}`);
   }
@@ -302,13 +303,11 @@ function spread({ dump }) {
   const sample = dump.items.filter(inSample);
   const logHours = new Map(sample.map((item) => [item.id, Math.log(item.hours)]));
   const residual = typeResiduals(sample);
-  const deviation = (values) => {
-    const m = total(values) / values.length;
-    return Math.sqrt(total(values.map((value) => (value - m) ** 2)) / (values.length - 1));
-  };
   const typeShare = varianceShare(sample, (item) => logHours.get(item.id), (item) => item.type);
   console.log(`Карточек: ${sample.length}. Тип объясняет ${pct(typeShare.share)} разброса логарифма часов.`);
-  console.log(`После вычета медианы типа типичное отклонение карточки — в ${num(Math.exp(deviation([...residual.values()])), 1)} раза в любую сторону.`);
+  // Та же мера, что «промах» в проверке: медиана отклонения, а не стандартное отклонение.
+  const typical = Math.exp(quantile([...residual.values()].map((value) => Math.abs(value)), 0.5));
+  console.log(`Половина карточек отстоит от медианы своего типа больше чем в ${num(typical, 1)} раза в ту или другую сторону (медианы взяты по всей выборке сразу).`);
 
   const groupings = [
     ['сложность', (item) => item.complexity],
@@ -333,9 +332,9 @@ function spread({ dump }) {
     return [name, pct(result.share), result.groups, result.cards];
   }));
 
-  // Внутри объекта: остаётся ли что-то за человеком и сложностью, когда объект уже учтён.
-  // Если все стадии объекта делал один человек, его отклонения от среднего объекта в сумме дают ноль:
-  // такой объект ничего не говорит о человеке. Поэтому считаются только объекты с двумя и более исполнителями.
+  // Человека от объекта отделить можно только там, где стадии одного объекта делали разные люди.
+  // Долю человека внутри объекта программа не считает: способ «вычесть среднее объекта и посмотреть
+  // долю по исполнителю» при таком числе объектов и людей печатает ноль почти при любом раскладе.
   const byObject = new Map();
   for (const item of sample) {
     if (item.objectId === null) continue;
@@ -344,14 +343,7 @@ function spread({ dump }) {
   }
   const objects = [...byObject.values()].filter((members) => members.length >= 2);
   const mixed = objects.filter((members) => new Set(members.map((item) => item.performer)).size >= 2);
-  const objectMean = (item) => total(byObject.get(item.objectId).map((other) => residual.get(other.id))) / byObject.get(item.objectId).length;
   console.log(`\nОбъектов с двумя и более карточками выборки: ${objects.length}; из них стадии делали разные люди: ${mixed.length} (карточек ${total(mixed.map((m) => m.length))}).`);
-  for (const [title, list] of [['Все такие объекты', objects.flat()], ['Только объекты с разными исполнителями', mixed.flat()]]) {
-    if (list.length < 2 * MIN_CLASS) continue;
-    const within = new Map(list.map((item) => [item.id, residual.get(item.id) - objectMean(item)]));
-    const share = (groupOf) => pct(varianceShare(list, (item) => within.get(item.id), groupOf).share);
-    console.log(`  ${title}, среднее объекта вычтено: исполнитель объясняет ${share((item) => item.performer)}, сложность — ${share((item) => item.complexity)}.`);
-  }
   const itemById = new Map(dump.items.map((item) => [item.id, item]));
   const staged = sample.filter((item) => item.objectId !== null && itemById.has(item.objectId));
   console.log(`\nСложность стадии совпадает со сложностью её объекта: ${staged.filter((item) => item.complexity === itemById.get(item.objectId).complexity).length} из ${staged.length}.`);
@@ -615,6 +607,8 @@ function sources({ dump }) {
   }));
 
   console.log(`\nТипы карточек: всего ${dump.cardTypes.length}; производственных с карточками: ${new Set(work.map((item) => item.type)).size}.`);
+  const workBoards = new Set(work.map((item) => item.board));
+  console.log(`Пространств: ${dump.spaces.length}; с производственными карточками: ${new Set(dump.boards.filter((board) => workBoards.has(board.id)).map((board) => board.space_id)).size}. Досок с производственными карточками: ${workBoards.size}.`);
   const titles = work.map((item) => String(cardById.get(item.id).title || ''));
   const words = new Map();
   for (const title of titles) for (const word of new Set(title.toLowerCase().split(/[^a-zа-яё]+/i).filter((w) => w.length >= 3))) words.set(word, (words.get(word) || 0) + 1);
@@ -716,10 +710,12 @@ function objectsCommand({ dump }) {
   console.log(`  Пустые по состоянию: в очереди ${empty.filter((s) => s.state === 1).length}, в работе или на ревью ${empty.filter((s) => s.state === 2).length}, в «Готово» ${empty.filter((s) => s.state === 3).length}.`);
   const emptyByType = new Map();
   for (const stage of stages) {
-    const entry = emptyByType.get(stage.type) || { all: 0, empty: 0 };
+    // Название типа печатается, только если это известный производственный тип.
+    const type = WORK_TYPES.includes(stage.type) ? stage.type : 'другой тип';
+    const entry = emptyByType.get(type) || { all: 0, empty: 0 };
     entry.all += 1;
     if (!(stage.hours > 0)) entry.empty += 1;
-    emptyByType.set(stage.type, entry);
+    emptyByType.set(type, entry);
   }
   console.log(`  Пустые по типам: ${[...emptyByType.entries()].filter(([, e]) => e.empty > 0).sort((a, b) => b[1].empty - a[1].empty).map(([type, e]) => `${type} ${e.empty} из ${e.all}`).join('; ')}.`);
   const withEmptyDone = staged.filter((object) => object.members.some((stage) => !(stage.hours > 0) && stage.state === 3));
@@ -762,7 +758,7 @@ function objectsCommand({ dump }) {
   const check = shareCheck(sample);
   printTable(
     ['стадия', 'объектов', 'доля: четверть', 'медиана', 'три четверти', 'промах, раз: доля × часы всего объекта', 'отношение × часы остального объекта', 'просто медиана стадии'],
-    [...shares.entries()].filter(([, rows]) => rows.length >= MIN_CLASS).sort((a, b) => b[1].length - a[1].length).map(([type, rows]) => {
+    [...shares.entries()].filter(([type, rows]) => rows.length >= MIN_CLASS && WORK_TYPES.includes(type)).sort((a, b) => b[1].length - a[1].length).map(([type, rows]) => {
       const c = check.get(type);
       return [type, rows.length, ...[0.25, 0.5, 0.75].map((p) => pct(quantile(rows.map((row) => row.share), p))),
         c ? num(c.miss, 2) : '—', c ? num(c.byRest, 2) : '—', c ? num(c.byMedian, 2) : '—'];
@@ -993,13 +989,7 @@ function themes({ dump }) {
     return [value, own.length, own.length >= MIN_CLASS ? num(quantile(own.map((o) => o.hours), 0.5)) : '—', own.length >= MIN_CLASS ? num(quantile(own.map((o) => o.hours), 0.8)) : '—'];
   }));
   const residual = typeResiduals(objects);
-  const insideTheme = new Map();
-  for (const object of objects) {
-    if (!insideTheme.has(object.lane)) insideTheme.set(object.lane, []);
-    insideTheme.get(object.lane).push(residual.get(object.id));
-  }
-  const centred = new Map(objects.map((object) => [object.id, residual.get(object.id) - total(insideTheme.get(object.lane)) / insideTheme.get(object.lane).length]));
-  console.log(`  Доля разброса часов объекта, которую объясняет число вариантов: ${pct(varianceShare(objects, (o) => residual.get(o.id), (o) => o.variants).share)}; внутри темы (среднее темы вычтено): ${pct(varianceShare(objects, (o) => centred.get(o.id), (o) => o.variants).share)}.`);
+  console.log(`  Доля разброса часов объекта, которую объясняет число вариантов: ${pct(varianceShare(objects, (o) => residual.get(o.id), (o) => o.variants).share)}.`);
   const cardById = new Map(dump.cards.map((card) => [card.id, card]));
   const shells = buildObjects(dump.items);
   console.log(`  Оболочек с «_» в названии: ${shells.filter((object) => String(cardById.get(object.id).title || '').includes('_')).length} из ${shells.length}; с косой чертой: ${shells.filter((object) => String(cardById.get(object.id).title || '').includes('/')).length}.`);

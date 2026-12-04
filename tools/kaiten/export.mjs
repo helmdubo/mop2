@@ -58,6 +58,7 @@ export function createClient({ domain, token, fetchImpl = fetch, pause = 120 }) 
   async function get(route, params = {}) {
     const url = new URL(base + route);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    let lastStatus = 429;
     for (let attempt = 1; attempt <= 6; attempt += 1) {
       let response;
       try {
@@ -74,20 +75,21 @@ export function createClient({ domain, token, fetchImpl = fetch, pause = 120 }) 
         return { status: 0, body: null };
       }
       if (response.status === 429 || response.status >= 500) {
+        lastStatus = response.status;
         await sleep(pause * 10 * attempt);
         continue;
       }
-      const text = await response.text();
       let body;
       try {
-        body = JSON.parse(text);
+        body = JSON.parse(await response.text());
       } catch {
+        // Сюда попадает и обрыв при чтении ответа: его текст тоже может содержать адрес.
         body = null;
       }
       await sleep(pause);
       return { status: response.status, body };
     }
-    return { status: 429, body: null };
+    return { status: lastStatus, body: null };
   }
 
   // Все страницы списка. Любой сбой посреди списка — ошибка: молча обрезанный список хуже отказа.
@@ -116,10 +118,13 @@ export function createClient({ domain, token, fetchImpl = fetch, pause = 120 }) 
 export function saveTo(dir, name, data) {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${name}.json`);
-  if (existsSync(file)) {
-    throw new Error(`Файл ${name}.json в этой папке уже есть. Выгрузки не перезаписываются: укажите новую папку через --dir.`);
+  // Флаг wx: запись не состоится, если файл уже есть, — проверка и запись одним действием.
+  try {
+    writeFileSync(file, JSON.stringify(data, null, 2), { encoding: 'utf8', flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`Файл ${name}.json в этой папке уже есть. Выгрузки не перезаписываются: укажите новую папку через --dir.`, { cause: error });
   }
-  writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
 }
 
 export function loadFrom(dir, name) {

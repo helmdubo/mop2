@@ -643,11 +643,24 @@ export function objectSizeOracle(items, labels = ['S', 'M', 'L', 'XL']) {
 // плюс часы стадий. Строка объекта устроена так же, как строка карточки, поэтому годится для тех же
 // расчётов: классов, проверки на истории, пакетов.
 export function buildObjects(items) {
+  // Оболочка может быть вложена в другой объект, и у неё могут быть свои стадии. Всё, что лежит
+  // под объектом на любой глубине, относится к объекту верхнего уровня: иначе часы теряются.
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const rootOf = (item) => {
+    let root = item.objectId;
+    for (let depth = 0; depth < 10; depth += 1) {
+      const parent = byId.get(root);
+      if (!parent || parent.objectId === null) break;
+      root = parent.objectId;
+    }
+    return root;
+  };
   const stagesOf = new Map();
   for (const item of items) {
     if (item.objectId === null) continue;
-    if (!stagesOf.has(item.objectId)) stagesOf.set(item.objectId, []);
-    stagesOf.get(item.objectId).push(item);
+    const root = rootOf(item);
+    if (!stagesOf.has(root)) stagesOf.set(root, []);
+    stagesOf.get(root).push(item);
   }
   return items.filter((item) => OBJECT_TYPES.includes(item.type) && item.objectId === null).map((shell) => {
     const members = stagesOf.get(shell.id) || [];

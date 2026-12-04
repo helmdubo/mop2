@@ -361,6 +361,18 @@ describe('objects', () => {
     assert.equal(inSample(first), true, 'an object row fits the same sample rule as a card');
   });
 
+  test('hours under a nested shell belong to the top-level object', () => {
+    // Оболочка, в ней вложенная оболочка на 10 часов со своей стадией на 50 часов, и прямая стадия на 20.
+    const top = item({ id: 9600, type: 'MP asset', hours: 0, start: 1, end: 2 });
+    const inner = item({ id: 9601, type: 'MP asset', objectId: 9600, hours: 10, start: 1, end: 2 });
+    const deep = item({ type: 'lod00', objectId: 9601, hours: 50, start: 2, end: 5 });
+    const direct = item({ type: 'lods/cls', objectId: 9600, hours: 20, start: 1, end: 3 });
+    const [object] = buildObjects([top, inner, deep, direct]);
+    assert.equal(object.hours, 80);
+    assert.equal(object.members.length, 3);
+    assert.equal(object.end, 5 * DAY);
+  });
+
   test('stage shares use only objects with time on two or more stages', () => {
     const shares = stageShares(objects);
     assert.deepEqual([...shares.keys()], ['lod00', 'lods/cls']);
@@ -493,6 +505,12 @@ describe('score and compare', () => {
     assert.deepEqual(result.levels, [1, 0]);
   });
 
+  test('the loss is the pinball loss of P50 and P80 on the log scale', () => {
+    // Факт 40 при P50 = 10 и P80 = 20: 0,5·ln(4) + 0,8·ln(2). Факт 5: 0,5·ln(2) + 0,2·ln(4).
+    assert.ok(Math.abs(score([rows[3]], 'a').loss - (0.5 * Math.log(4) + 0.8 * Math.log(2))) < 1e-12);
+    assert.ok(Math.abs(score([rows[0]], 'a').loss - (0.5 * Math.log(2) + 0.2 * Math.log(4))) < 1e-12);
+  });
+
   test('compare sees no difference between identical forecasts and is repeatable', () => {
     const first = compare(rows, 'a', 'b');
     assert.equal(first.diff, 0);
@@ -577,6 +595,13 @@ describe('spread', () => {
     assert.equal(varianceShare(items, (entry) => entry.value, (entry) => entry.group).share, 1);
     const flat = Array.from({ length: 12 }, (_, i) => ({ id: i, group: i % 2, value: [1, 1, 5, 5, 9, 9][Math.floor(i / 2)] }));
     assert.equal(varianceShare(flat, (entry) => entry.value, (entry) => entry.group).share, 0);
+  });
+
+  test('varianceShare gives the textbook intraclass correlation in between', () => {
+    // Три группы по два значения: средние 2, 6, 10; внутри группы ±1.
+    // Между группами 32, внутри 2: (32 − 2) / (32 + (2 − 1)·2) = 30 / 34.
+    const items = [1, 3, 5, 7, 9, 11].map((value, i) => ({ id: i, group: Math.floor(i / 2), value }));
+    assert.ok(Math.abs(varianceShare(items, (entry) => entry.value, (entry) => entry.group).share - 30 / 34) < 1e-12);
   });
 
   test('varianceShare is not computed when every group has one card', () => {
