@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="ru" data-theme="phosphor">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOP - карта окон по образцу Kitsu (предложение)</title>
+<style>
+/* Цвета - набор phosphor из web/src/styles.css. Внешних файлов нет. */
+:root {
+  --bg: #171c19; --surface: #1d2420; --sidebar: #121613; --ink: #b7c9b9; --muted: #8a9e8e;
+  --line: #2c372f; --accent: #8fcc9e; --on-accent: #121613; --selected: #232d26;
+  --ok-bg: #22362a; --ok-ink: #9ad3a8; --warn-bg: #3a3118; --warn-ink: #dcbb6a;
+  --neutral-bg: #252c27; --neutral-ink: #8a9e8e; --danger-bg: #3b2320; --danger-ink: #e39a8b;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-mono); font-size: 13px; line-height: 1.5; }
+a { color: var(--accent); }
+.banner { padding: 4px 16px; background: var(--warn-bg); color: var(--warn-ink); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.page { max-width: 1240px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 28px; }
+h1 { margin: 0; font-size: 20px; font-weight: 600; }
+h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; color: var(--accent); }
+h3 { margin: 0; font-size: 13px; font-weight: 600; }
+p { margin: 0; }
+.cap { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.note { color: var(--muted); max-width: 900px; }
+.tag { display: inline-block; padding: 0 6px; border-radius: 2px; font-size: 11px; white-space: nowrap; background: var(--neutral-bg); color: var(--neutral-ink); }
+.tag.ok { background: var(--ok-bg); color: var(--ok-ink); }
+.tag.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.tag.accent { background: var(--selected); color: var(--accent); border: 1px solid var(--accent); }
+.tag.danger { background: var(--danger-bg); color: var(--danger-ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+
+/* Карта окон */
+.map { display: grid; grid-template-columns: 120px minmax(230px, 1.1fr) 24px minmax(220px, 1fr) 150px; gap: 8px 10px; align-items: stretch; border: 1px solid var(--line); border-radius: 2px; padding: 14px; background: var(--surface); }
+.map .group { grid-column: 1; padding-top: 8px; }
+.map .arrow { color: var(--muted); text-align: center; padding-top: 10px; }
+.map .panel-col { font-size: 12px; color: var(--muted); padding-top: 9px; }
+.map .panel-col b { color: var(--accent); font-weight: 600; }
+.map .sep { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+.box { border: 1px solid var(--line); border-radius: 2px; padding: 6px 9px 7px; background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.box.built { border-left: 3px solid var(--ok-ink); }
+.box.mock { border-left: 3px solid var(--accent); }
+.box.prop { border-left: 3px dashed var(--warn-ink); }
+.box .title { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.box .title b { font-weight: 600; }
+.box .hash { color: var(--muted); font-size: 11px; }
+.box .who { font-size: 11px; color: var(--muted); }
+.subs { display: flex; flex-direction: column; gap: 6px; }
+.hub { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 2px; padding: 14px; background: var(--surface); }
+.hub .arrow { text-align: center; color: var(--muted); }
+
+/* Каркасы окон */
+.wire { border: 1px solid var(--line); border-radius: 2px; overflow: hidden; background: var(--bg); }
+.wire-caption { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.shell { display: grid; grid-template-columns: 188px 1fr; min-height: 420px; }
+.side { background: var(--sidebar); border-right: 1px solid var(--line); padding: 12px 0; display: flex; flex-direction: column; gap: 12px; }
+.side .logo { padding: 0 14px; font-weight: 600; font-size: 15px; color: var(--accent); }
+.side .project { margin: 0 10px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 2px; display: flex; flex-direction: column; gap: 1px; }
+.side .project .name { color: var(--ink); }
+.side .grp { display: flex; flex-direction: column; }
+.side .grp .cap { padding: 0 14px 3px; }
+.side .item { padding: 3px 14px; color: var(--ink); }
+.side .item.on { color: var(--accent); background: var(--selected); border-left: 2px solid var(--accent); padding-left: 12px; }
+.side .item.later { color: var(--muted); }
+.main { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.main.with-drawer { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 0; padding: 0; }
+.main.with-drawer > .content { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.head .crumbs { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.btn { display: inline-block; height: 26px; line-height: 24px; padding: 0 10px; border: 1px solid var(--line); border-radius: 2px; color: var(--ink); background: var(--surface); font-size: 12px; white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.switch { display: inline-flex; border: 1px solid var(--line); border-radius: 2px; }
+.switch span { padding: 2px 10px; }
+.switch span.on { background: var(--selected); color: var(--accent); }
+.switch span + span { border-left: 1px solid var(--line); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.filter { display: flex; flex-direction: column; gap: 2px; }
+.filter .field { height: 26px; line-height: 24px; min-width: 104px; padding: 0 8px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); }
+.bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 2px; background: var(--selected); }
+.table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.table th { text-align: left; font-weight: 400; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; }
+.table td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table tr.sel td { background: var(--selected); }
+.table td.selcell { outline: 1px solid var(--accent); outline-offset: -1px; background: var(--selected); }
+.table tfoot td { color: var(--ink); background: var(--surface); border-top: 1px solid var(--line); font-weight: 600; }
+.table .first { position: sticky; left: 0; background: var(--bg); }
+.table tr.sel .first { background: var(--selected); }
+.lane { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 600; padding: 8px 8px 2px; }
+.cell-st { display: flex; flex-direction: column; }
+.cell-st .who { color: var(--muted); font-size: 11px; }
+.check { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--muted); border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.check.on { background: var(--accent); border-color: var(--accent); }
+.drawer { border-left: 1px solid var(--line); background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.drawer dl { display: grid; grid-template-columns: 96px 1fr; gap: 2px 10px; margin: 0; font-size: 12px; }
+.drawer dt { color: var(--muted); }
+.drawer dd { margin: 0; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.stack { display: flex; flex-direction: column; gap: 6px; }
+.blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.block { border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
+.big { font-size: 18px; font-weight: 600; color: var(--ink); }
+.founder-only { border: 1px dashed var(--warn-ink); border-radius: 2px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.founder-only .hidden { color: var(--muted); }
+.pipe { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pipe .stage { border: 1px solid var(--line); border-radius: 2px; padding: 4px 10px; background: var(--surface); }
+.pipe .stage.on { border-color: var(--accent); color: var(--accent); background: var(--selected); }
+.grid-mark { text-align: center; }
+@media (max-width: 900px) {
+  .map { grid-template-columns: 1fr; }
+  .map .arrow, .map .panel-col { text-align: left; padding: 0; }
+  .shell { grid-template-columns: 1fr; }
+  .main.with-drawer { grid-template-columns: 1fr; }
+  .hub { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="banner">Proposal - not accepted · made-up data · схема расположения, а не готовый дизайн</div>
+<div class="page">
+
+<header class="stack">
+  <h1>Карта окон MOP по образцу Kitsu</h1>
+  <p class="note">Предложение к документу <code>docs/kitsu-screen-map.md</code>. Kitsu взят как образец устройства разделов, а не оформления: стиль — принятый стиль MOP. Тексты интерфейса — по-английски, пояснения — по-русски. Доска, панель карточки и экран Time в принятом виде лежат в <code>docs/mockups/step2/</code>.</p>
+  <div class="legend">
+    <span class="cap">Обозначения</span>
+    <span class="box built" style="display:inline-flex;padding:2px 8px">собрано в вебе</span>
+    <span class="box mock" style="display:inline-flex;padding:2px 8px">есть принятый макет</span>
+    <span class="box prop" style="display:inline-flex;padding:2px 8px">предлагается</span>
+    <span class="tag">Step 3</span><span class="cap">шаг сборки</span>
+  </div>
+  <nav class="toc">
+    <a href="#map">1. Карта окон</a>
+    <a href="#tree">2. Tree и панель объекта</a>
+    <a href="#review">3. Review queue</a>
+    <a href="#slice">4. Slice</a>
+    <a href="#exceptions">5. Exceptions</a>
+    <a href="#invoices">6. Invoices глазами PM</a>
+  </nav>
+</header>
+
+<!-- 1. Карта -->
+<section id="map" class="stack">
+  <h2>1. Карта окон: что из чего открывается</h2>
+  <p class="note">Слева — группа меню, затем окно, затем то, что открывается из него. Справа — открывает ли окно панель карточки. Панель — общий узел: она одна для всех экранов, как боковая панель задачи в Kitsu.</p>
+
+  <div class="map">
+    <div class="group cap">—</div>
+    <div class="box built"><div class="title"><b>My access</b><span class="hash">#me</span><span class="tag ok">Step 1</span></div><div class="who">все</div></div>
+    <div class="arrow"></div><div></div>
+    <div class="panel-col">—</div>
+
+    <div class="sep"></div>
+
+    <div class="group cap">Work</div>
+    <div class="box built"><div class="title"><b>Board</b><span class="hash">#board</span><span class="tag ok">Step 2</span></div><div class="who">участники проекта, лиды, PM, Founder · столбцы доски проекта — по брифу 223</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box built"><div class="title"><b>New object</b><span class="tag ok">Step 2</span></div></div></div>
+    <div class="panel-col"><b>→ Card panel</b><br>перетаскивание = действие</div>
+
+    <div class="group cap"></div>
+    <div class="box built"><div class="title"><b>Tree</b><span class="hash">#tree</span><span class="tag ok">Step 2</span></div><div class="who">главная таблица Kitsu: выделение, массовые действия, итоги — <span class="tag warn">предлагается</span></div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Paste from sheet</b><span class="tag">Step 2–3</span></div><div class="who">предпросмотр, «обновить существующие»</div></div></div>
+    <div class="panel-col"><b>→ Card panel</b></div>
+
+    <div class="group cap"></div>
+    <div class="box prop"><div class="title"><b>Review queue</b><span class="hash">#review</span><span class="tag">Step 2 D</span></div><div class="who">проверяющий; в Kitsu — My Checks</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Show message</b></div><div class="who">ссылка в тред Discord</div></div></div>
+    <div class="panel-col"><b>→ Card panel</b><br>Accept / Return</div>
+
+    <div class="group cap"></div>
+    <div class="box prop"><div class="title"><b>Slices</b><span class="hash">#slices</span><span class="tag">Step 3</span></div><div class="who">все проекты по сроку; Team Lead, PM, Founder; лид — свои пакеты</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Slice</b><span class="hash">#slices/&lt;id&gt;</span></div><div class="who">состав, срок, дедлайн, прогноз, пакеты</div></div></div>
+    <div class="panel-col"><b>→ Card panel</b></div>
+
+    <div class="group cap"></div>
+    <div class="box prop"><div class="title"><b>Exceptions</b><span class="hash">#exceptions</span><span class="tag">Step 3</span></div><div class="who">Team Lead, PM, Founder; лид — своя ячейка</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Slice</b></div><div class="who">для сдвига прогноза</div></div></div>
+    <div class="panel-col"><b>→ Card panel</b></div>
+
+    <div class="sep"></div>
+
+    <div class="group cap">Time</div>
+    <div class="box mock"><div class="title"><b>Time</b><span class="hash">#time</span><span class="tag">Step 2 C</span></div><div class="who">лид — своя ячейка; Team Lead, PM, Founder — все</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box mock"><div class="title"><b>Record history</b></div><div class="who">кто, когда, что было и стало</div></div></div>
+    <div class="panel-col"><b>→ Card panel</b></div>
+
+    <div class="group cap"></div>
+    <div class="box prop"><div class="title"><b>Load</b><span class="hash">#load</span><span class="tag">Step 3</span></div><div class="who">люди × недели, часы по срезам; вносит лид</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Allocation</b></div><div class="who">часы на срез в неделю</div></div></div>
+    <div class="panel-col">—</div>
+
+    <div class="sep"></div>
+
+    <div class="group cap">Money</div>
+    <div class="box prop"><div class="title"><b>Invoices</b><span class="hash">#invoices</span><span class="tag">Step 4</span></div><div class="who">PM — часы; Founder — всё, включая суммы</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Invoice</b></div><div class="who">строки, апрувы; документ и оплата — Founder</div></div></div>
+    <div class="panel-col"><b>→ Card panel</b></div>
+
+    <div class="group cap">Insights</div>
+    <div class="box prop"><div class="title"><b>Insights</b><span class="hash">#insights</span><span class="tag">Step 5–6</span></div><div class="who">Founder, Team Lead, PM; деньги — Founder</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Decisions</b></div><div class="who">решения разбора</div></div></div>
+    <div class="panel-col">—</div>
+
+    <div class="sep"></div>
+
+    <div class="group cap">Team</div>
+    <div class="box built"><div class="title"><b>People · Cells</b><span class="hash">#people · #cells</span><span class="tag ok">Step 1</span></div><div class="who">все с ролью; контакты — Founder и сам</div></div>
+    <div class="arrow">→</div>
+    <div class="subs">
+      <div class="box built"><div class="title"><b>Person</b><span class="hash">#people/&lt;id&gt;</span></div><div class="who">роли, контакты; сводка — <span class="tag">Step 5</span></div></div>
+      <div class="box prop"><div class="title"><b>Personal time</b><span class="tag">Step 2 E · 3</span></div><div class="who">балансы, сводка месяца — Founder, PM</div></div>
+      <div class="box prop"><div class="title"><b>Discord check</b><span class="tag">Step 2 E</span></div><div class="who">Founder</div></div>
+    </div>
+    <div class="panel-col">—</div>
+
+    <div class="group cap">Dictionaries</div>
+    <div class="box built"><div class="title"><b>Projects</b><span class="hash">#projects</span><span class="tag ok">Step 1–2</span></div><div class="who">сейчас: темы и PM проекта</div></div>
+    <div class="arrow">→</div>
+    <div class="subs"><div class="box prop"><div class="title"><b>Project</b><span class="hash">#projects/&lt;id&gt;</span></div><div class="who">Lanes · Participants · Board · Labels · Standing cards · Rate (Founder)</div></div></div>
+    <div class="panel-col">—</div>
+
+    <div class="group cap"></div>
+    <div class="box built"><div class="title"><b>Statuses · Card types · Pipelines</b><span class="tag ok">Step 1</span></div><div class="who">+ Labels, Complexity, Absence types — <span class="tag">Step 2–3</span></div></div>
+    <div class="arrow"></div><div></div>
+    <div class="panel-col">—</div>
+
+    <div class="group cap">Admin</div>
+    <div class="box built"><div class="title"><b>Permissions · History</b><span class="tag ok">Step 1</span></div><div class="who">галочки — меняет Founder; журнал — только Founder</div></div>
+    <div class="arrow"></div><div></div>
+    <div class="panel-col">—</div>
+  </div>
+
+  <div class="hub">
+    <div class="box built"><div class="title"><b>Board · Tree · Review queue · Slice · Exceptions · Time · Invoice</b></div><div class="who">щелчок по карточке</div></div>
+    <div class="arrow">→</div>
+    <div class="box built"><div class="title"><b>Card panel</b><span class="tag ok">Step 2</span></div><div class="who">факты, действия, история; дальше — стадии с часами, время, ревью, оценки, инвойс</div></div>
+    <div class="arrow">→</div>
+    <div class="box"><div class="title"><b>Discord thread</b></div><div class="who">обсуждение, файлы, показы; в вебе — только ссылка</div></div>
+  </div>
+</section>
+
+<!-- 2. Tree -->
+<section id="tree">
+  <div class="wire-caption">
+    <h2>2. Tree — главная таблица и панель объекта</h2>
+    <p class="note">Образец Kitsu — общая таблица ассетов: строка — объект, столбец — стадия, шапка и первый столбец закреплены, выделение строк и ячеек, полоса массовых действий, итог внизу по фильтру. Всё это бриф уже просит (массовые действия, вставка из таблицы, итоги). Меню показывает вариант Б из вопроса 1: проект выбран вверху и все экраны проекта показывают его. Справа — панель объекта со сводкой стадий вместо отдельной страницы ассета (вопрос 2). Оценки, остаток и сложность — шаг 3.</p>
+  </div>
+  <div class="wire">
+    <div class="shell">
+      <nav class="side">
+        <div class="logo">MOP</div>
+        <div class="project"><span class="cap">Project</span><span class="name">Harbor District ▾</span></div>
+        <div class="grp"><div class="item">My access</div></div>
+        <div class="grp"><div class="cap">Work</div><div class="item">Board</div><div class="item on">Tree</div><div class="item later">Review queue</div><div class="item later">Slices</div><div class="item later">Exceptions</div></div>
+        <div class="grp"><div class="cap">Time</div><div class="item later">Time</div><div class="item later">Load</div></div>
+        <div class="grp"><div class="cap">Team</div><div class="item">People</div><div class="item">Cells</div></div>
+        <div class="grp"><div class="cap">Dictionaries</div><div class="item">Projects</div><div class="item">Statuses</div></div>
+      </nav>
+      <div class="main with-drawer">
+        <div class="content">
+          <div class="head">
+            <div class="stack" style="gap:2px"><span class="crumbs">Harbor District / Work / Tree</span><h1>Tree</h1></div>
+            <div class="row"><span class="switch"><span>Board</span><span class="on">Tree</span></span><span class="btn">Paste from sheet</span><span class="btn primary">New object</span></div>
+          </div>
+          <div class="filters">
+            <div class="filter"><span class="cap">Lane</span><span class="field">All lanes</span></div>
+            <div class="filter"><span class="cap">Slice</span><span class="field">Milestone 3</span></div>
+            <div class="filter"><span class="cap">Cell</span><span class="field">All cells</span></div>
+            <div class="filter"><span class="cap">Assignee</span><span class="field">Everyone</span></div>
+            <div class="filter"><span class="cap">Label</span><span class="field">Any</span></div>
+            <span class="btn">Mine</span>
+            <span class="btn">Stages ▾</span>
+          </div>
+          <div class="bulk"><b>3 cards selected</b><span class="btn">Assign…</span><span class="btn">Add to slice…</span><span class="btn">Label…</span><span class="btn">Complexity…</span><span class="btn">Clear</span><span class="cap" style="margin-left:auto">status moves stay on the card</span></div>
+          <div style="overflow-x:auto">
+            <table class="table">
+              <thead><tr><th class="first">Object</th><th>Status</th><th>ref/blockout</th><th>lod00</th><th>set dressing</th><th>lods/cls</th><th>Est.</th><th>Fact</th><th>Left</th></tr></thead>
+              <tbody>
+                <tr><td colspan="9" class="lane">Skyscrapers · 3 objects</td></tr>
+                <tr class="sel"><td class="first"><span class="check on"></span>Tower A</td><td>New</td><td><div class="cell-st">Done<span class="who">Dana Whitlow</span></div></td><td class="selcell"><div class="cell-st">In Progress<span class="who">Mira Castell</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td>64h</td><td>41h</td><td>28h</td></tr>
+                <tr class="sel"><td class="first"><span class="check on"></span>Tower B</td><td>New</td><td><div class="cell-st">In Progress<span class="who">Sven Arkady</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td><td>52h</td><td>9h</td><td>44h</td></tr>
+                <tr><td class="first"><span class="check"></span>Tower C</td><td>Review</td><td><div class="cell-st">Done<span class="who">Dana Whitlow</span></div></td><td><div class="cell-st">Review<span class="who">Tomas Reik</span></div></td><td>—</td><td>—</td><td>30h</td><td>33h</td><td>2h</td></tr>
+                <tr><td colspan="9" class="lane">Industrial zone · 2 objects</td></tr>
+                <tr class="sel"><td class="first"><span class="check on"></span>Warehouse</td><td>New</td><td><div class="cell-st">Done<span class="who">Ilya Brandt</span></div></td><td><div class="cell-st">In Progress<span class="who">Mira Castell</span> <span class="tag warn">On hold</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td><td>40h</td><td>29h</td><td>16h</td></tr>
+                <tr><td class="first"><span class="check"></span>Boiler house</td><td>New</td><td><div class="cell-st">New<span class="who">Ilya Brandt</span></div></td><td>—</td><td>—</td><td>—</td><td>28h</td><td>0h</td><td>28h</td></tr>
+              </tbody>
+              <tfoot><tr><td class="first">5 objects · 18 cards</td><td></td><td colspan="4" class="cap" style="font-weight:400">totals follow the filters</td><td>214h</td><td>112h</td><td>118h</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+        <aside class="drawer">
+          <div class="row" style="justify-content:space-between"><span class="crumbs cap">Harbor District / Skyscrapers</span><span>✕</span></div>
+          <h3 style="font-size:16px">Tower A</h3>
+          <div class="row"><span class="tag">object</span><span class="tag accent">New</span><span class="cap">status follows the slowest stage</span></div>
+          <dl>
+            <dt>Pipeline</dt><dd>Midpoly asset</dd>
+            <dt>Cell</dt><dd>Cell A</dd>
+            <dt>Reviewer</dt><dd>Jonas Hale · cell lead</dd>
+            <dt>Thread</dt><dd><a href="#tree">Open in Discord ↗</a></dd>
+          </dl>
+          <div class="cap">Stages</div>
+          <table class="table">
+            <thead><tr><th>Stage</th><th>Status</th><th>Est.</th><th>Fact</th><th>Left</th></tr></thead>
+            <tbody>
+              <tr><td>ref/blockout<div class="cell-st"><span class="who">Dana Whitlow</span></div></td><td>Done</td><td>12h</td><td>14h</td><td>0h</td></tr>
+              <tr><td>lod00<div class="cell-st"><span class="who">Mira Castell</span></div></td><td>In Progress</td><td>30h</td><td>27h</td><td>8h</td></tr>
+              <tr><td>set dressing</td><td>New</td><td>12h</td><td>0h</td><td>12h</td></tr>
+              <tr><td>lods/cls</td><td>New</td><td>10h</td><td>0h</td><td>8h</td></tr>
+            </tbody>
+            <tfoot><tr><td>Object + stages</td><td></td><td>64h</td><td>41h</td><td>28h</td></tr></tfoot>
+          </table>
+          <div class="cap">Actions</div>
+          <div class="row"><span class="btn">Add stage</span><span class="btn">On hold…</span><span class="btn">Archive</span></div>
+          <div class="cap">History</div>
+          <p class="note" style="font-size:12px">Dec 3 · lod00 New → In Progress · Mira Castell · Discord<br>Dec 1 · ref/blockout → Done · client accepted · Petra Novak</p>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Review queue -->
+<section id="review">
+  <div class="wire-caption">
+    <h2>3. Review queue — ждут моего ревью</h2>
+    <p class="note">Образец Kitsu — My Checks: список того, что ждёт проверки, и та же боковая панель. Плейлиста и просмотра картинки нет: показ — сообщение в треде, по ссылке открывается Discord. Видит проверяющий (лид ячейки или замена); Team Lead, PM, Founder — все. Возврат — с одной из трёх причин брифа и замечанием, бот публикует его в тред. Шаг 2, часть D.</p>
+  </div>
+  <div class="wire">
+    <div class="main with-drawer" style="padding:0">
+      <div class="content">
+        <div class="head">
+          <div class="stack" style="gap:2px"><span class="crumbs">Work / Review queue</span><h1>Review queue</h1></div>
+          <div class="filters"><div class="filter"><span class="cap">Project</span><span class="field">All projects</span></div><div class="filter"><span class="cap">Reviewer</span><span class="field">Me</span></div></div>
+        </div>
+        <table class="table">
+          <thead><tr><th>Card</th><th>Shown by</th><th>Shown</th><th>Hours at show</th><th>Returns</th><th>Show</th></tr></thead>
+          <tbody>
+            <tr class="sel"><td>Tower C · lod00</td><td>Tomas Reik</td><td>Dec 4, 16:20</td><td>23h</td><td>1 · task setup</td><td><a href="#review">message ↗</a></td></tr>
+            <tr><td>Fuel depot · lods/cls</td><td>Tomas Reik</td><td>Dec 4, 11:05</td><td>6h</td><td>0</td><td><a href="#review">message ↗</a></td></tr>
+            <tr><td>Crane rail · lod00</td><td>Ilya Brandt</td><td>Dec 3, 18:40</td><td>12h</td><td>2 · missed check, development</td><td><a href="#review">message ↗</a></td></tr>
+          </tbody>
+        </table>
+        <p class="cap">waiting longest first · artists see their own cards in Discord</p>
+      </div>
+      <aside class="drawer">
+        <div class="row" style="justify-content:space-between"><span class="cap">Harbor District / Skyscrapers / Tower C</span><span>✕</span></div>
+        <h3 style="font-size:16px">lod00</h3>
+        <div class="row"><span class="tag accent">Review</span><span class="cap">reviewer: you</span></div>
+        <dl><dt>Assignee</dt><dd>Tomas Reik</dd><dt>Show</dt><dd><a href="#review">Dec 4, 16:20 ↗</a> · 23h logged</dd><dt>Estimate</dt><dd>20h · low complexity</dd></dl>
+        <div class="row"><span class="btn primary">Accept</span><span class="btn">Return…</span></div>
+        <div class="block">
+          <span class="cap">Return</span>
+          <div class="filter"><span class="cap">Reason</span><span class="field">Missed check ▾</span></div>
+          <span class="cap" style="text-transform:none;letter-spacing:0">Missed check · Task setup · Development</span>
+          <div class="filter"><span class="cap">Remark</span><span class="field" style="height:48px">Roof seams are visible from the street side</span></div>
+          <span class="cap" style="text-transform:none;letter-spacing:0">The bot posts the remark to the thread and mentions the assignee.</span>
+          <span class="btn" style="align-self:flex-start">Return to work</span>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Slice -->
+<section id="slice">
+  <div class="wire-caption">
+    <h2>4. Slice — срез</h2>
+    <p class="note">В Kitsu ближайшее — веха на расписании производства, но без состава и прогноза. Состав — таблица «объект × стадии» с отметками, как в брифе. Срок и дедлайн меняются только с причиной в истории. Прогноз — по пакетам ячеек; без назначений MOP пишет «осталось N часов, дата не определена». Кнопка «Client accepted» — вариант А из вопроса 3. Шаг 3.</p>
+  </div>
+  <div class="wire">
+    <div class="main">
+      <div class="head">
+        <div class="stack" style="gap:2px"><span class="crumbs">Harbor District / Work / Slices</span><h1>Milestone 3</h1></div>
+        <div class="row"><span class="btn">Change due date…</span><span class="btn">Change composition…</span><span class="btn">Split…</span><span class="btn primary">Client accepted…</span></div>
+      </div>
+      <div class="blocks">
+        <div class="block"><span class="cap">Due date</span><span class="big">Dec 19</span><span>deadline Dec 23 · set by PM</span></div>
+        <div class="block"><span class="cap">Forecast</span><span class="big">Dec 21 <span class="tag warn">+2d</span></span><span>+1d since yesterday: fewer hours allocated to Cell B · oldest remaining Nov 28</span></div>
+        <div class="block"><span class="cap">Readiness</span><span class="big">3 of 10 done</span><span>Done 3 · In Review 1 · In Progress 3 · New 3</span></div>
+      </div>
+      <div class="cap">Composition</div>
+      <table class="table">
+        <thead><tr><th>Object</th><th class="grid-mark">ref/blockout</th><th class="grid-mark">lod00</th><th class="grid-mark">set dressing</th><th class="grid-mark">lods/cls</th><th>Cell</th></tr></thead>
+        <tbody>
+          <tr><td>Tower A</td><td class="grid-mark">✓</td><td class="grid-mark">✓</td><td class="grid-mark">✓</td><td class="grid-mark">✓</td><td>Cell A</td></tr>
+          <tr><td>Tower B</td><td class="grid-mark">✓</td><td class="grid-mark">—</td><td class="grid-mark">—</td><td class="grid-mark">—</td><td>Cell A</td></tr>
+          <tr><td>Tower C</td><td class="grid-mark">✓</td><td class="grid-mark">✓</td><td class="grid-mark">—</td><td class="grid-mark">—</td><td>Cell B</td></tr>
+          <tr><td>Warehouse</td><td class="grid-mark">✓</td><td class="grid-mark">✓</td><td class="grid-mark">—</td><td class="grid-mark">✓</td><td>Cell B</td></tr>
+        </tbody>
+      </table>
+      <div class="blocks">
+        <div class="block">
+          <span class="cap">Packages</span>
+          <table class="table">
+            <thead><tr><th>Cell</th><th>Left</th><th>Reserve</th><th>Forecast</th><th>Accepted</th></tr></thead>
+            <tbody>
+              <tr><td>Cell A</td><td>38h</td><td>6h</td><td>Dec 18</td><td>—</td></tr>
+              <tr><td>Cell B</td><td>18h</td><td>4h</td><td>Dec 21</td><td>—</td></tr>
+            </tbody>
+          </table>
+          <span class="cap" style="text-transform:none;letter-spacing:0">Team Lead accepts a package. The slice forecast is the latest package.</span>
+        </div>
+        <div class="block">
+          <span class="cap">History</span>
+          <span style="font-size:12px">Dec 2 · due Dec 16 → Dec 19 · client added Tower A set dressing · Petra Novak</span>
+          <span style="font-size:12px">Nov 28 · Boiler house moved to Milestone 4 · client request · Petra Novak</span>
+          <span style="font-size:12px">Nov 20 · slice created · due Dec 16</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Exceptions -->
+<section id="exceptions">
+  <div class="wire-caption">
+    <h2>5. Exceptions — исключения</h2>
+    <p class="note">В Kitsu ближайшее — фильтр «просрочено» на странице типа задачи. Здесь — все виды исключений брифа на одном экране. Платформа показывает, решение принимает человек. Строка открывает панель карточки или страницу среза. Шаг 3.</p>
+  </div>
+  <div class="wire">
+    <div class="main">
+      <div class="head">
+        <div class="stack" style="gap:2px"><span class="crumbs">Work / Exceptions</span><h1>Exceptions</h1></div>
+        <div class="filters"><div class="filter"><span class="cap">Project</span><span class="field">All projects</span></div><div class="filter"><span class="cap">Cell</span><span class="field">All cells</span></div></div>
+      </div>
+      <div class="row"><span class="btn">Out of corridor 1</span><span class="btn">Estimates differ 1</span><span class="btn">Remaining stale 1</span><span class="btn">On hold 1</span><span class="btn">Slice forecast 1</span></div>
+      <table class="table">
+        <thead><tr><th>Kind</th><th>Card or slice</th><th>Detail</th><th>Since</th><th>Cell</th></tr></thead>
+        <tbody>
+          <tr><td><span class="tag danger">Out of corridor</span></td><td>Tower C · lod00</td><td>fact 23h + left 2h vs estimate 20h · low · ±20%</td><td>Dec 4</td><td>Cell B</td></tr>
+          <tr><td><span class="tag warn">Estimates differ</span></td><td>Tower B · lod00</td><td>first 20h · blind 32h · +60%</td><td>Dec 2</td><td>Cell A</td></tr>
+          <tr><td><span class="tag warn">Remaining stale</span></td><td>Tower A · lod00</td><td>last update Nov 28 · 3 working days</td><td>Dec 3</td><td>Cell A</td></tr>
+          <tr><td><span class="tag warn">On hold</span></td><td>Warehouse · lod00</td><td>waiting for client references</td><td>Dec 1</td><td>Cell B</td></tr>
+          <tr><td><span class="tag danger">Slice forecast</span></td><td>Milestone 3</td><td>forecast Dec 21 · due Dec 19 · deadline Dec 23</td><td>Dec 4</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Invoices -->
+<section id="invoices">
+  <div class="wire-caption">
+    <h2>6. Invoices глазами PM</h2>
+    <p class="note">В Kitsu аналога нет: его бюджет — про затраты, не про счета клиенту. PM работает только с часами; ставка, суммы, документ и оплата — только у Founder (рамка с пунктиром показывает, что PM этого не видит). Рядом со строкой — сверка с вилкой. Шаг 4.</p>
+  </div>
+  <div class="wire">
+    <div class="main">
+      <div class="head">
+        <div class="stack" style="gap:2px"><span class="crumbs">Money / Invoices</span><h1>INV-0007 · Harbor District</h1></div>
+        <div class="row"><span class="btn">Add from pool…</span><span class="btn primary">Send to internal approval</span></div>
+      </div>
+      <div class="pipe"><span class="stage on">1 Draft</span>→<span class="stage">2 Internal approval</span>→<span class="stage">3 External approval</span>→<span class="stage">4 Issued</span>→<span class="stage">5 Closed</span></div>
+      <table class="table">
+        <thead><tr><th>Card</th><th>Logged</th><th>Adjustments</th><th>To bill</th><th>Client agreed</th><th>Corridor</th></tr></thead>
+        <tbody>
+          <tr><td>Tower A · ref/blockout</td><td>14h</td><td>—</td><td>14h</td><td>—</td><td><span class="tag ok">in · ±20%</span></td></tr>
+          <tr><td>Warehouse · ref/blockout</td><td>11h</td><td>−2h · Jonas Hale · newcomer learning</td><td>9h</td><td>—</td><td><span class="tag ok">in · ±30%</span></td></tr>
+          <tr><td>Crane rail · ref/blockout</td><td>18h</td><td>−4h · Petra Novak · over the agreed limit</td><td>14h</td><td>—</td><td><span class="tag danger">out · ±20%</span></td></tr>
+        </tbody>
+        <tfoot><tr><td>3 cards</td><td>43h</td><td></td><td>37h</td><td></td><td></td></tr></tfoot>
+      </table>
+      <div class="founder-only">
+        <span class="cap" style="color:var(--warn-ink)">Founder only · absent from the PM view</span>
+        <span class="hidden">Rate · amount · document · signature · payment. PM does not see this block at all: the database does not send it to him.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>
