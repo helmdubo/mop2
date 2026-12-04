@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MIN_CLASS, REWORK_WORDS, backtest, buildItems, bundles, classTable, compare, inSample, objectSizeOracle,
+  MIN_CLASS, REWORK_WORDS, backtest, buildItems, bundles, classTable, compare, inSample, leaveOneOut, objectSizeOracle,
   personFactors, personStability, predict, quantile, score, siblingCalibre, spearman, typeResiduals, varianceShare,
 } from './rcf.mjs';
 
@@ -48,17 +48,19 @@ describe('buildItems', () => {
   const cardTypes = [{ id: 1, name: 'MP asset' }, { id: 2, name: 'lod00' }, { id: 3, name: 'Отпуск' }, { id: 4, name: 'Epic' }];
   const customProperties = [{ id: 500, name: 'Сложность', type: 'select' }];
   const propertyValues = { 500: [{ id: 1, value: 'Простая' }, { id: 2, value: 'Средняя' }] };
-  const boards = [{ id: 9, columns: [{ id: 91, sort_order: 1 }, { id: 92, sort_order: 2 }, { id: 93, sort_order: 3 }] }];
+  const boards = [{ id: 9, columns: [{ id: 91, sort_order: 1, title: 'New' }, { id: 92, sort_order: 2, title: 'In review' }, { id: 93, sort_order: 3, title: 'Done' }] }];
+  const tags = [{ id: 41, name: 'Interior' }, { id: 42, name: 'Refactoring' }, { id: 43, name: 'Made-up project' }, { id: 44, name: 'prop' }];
   const cards = [
-    { id: 10, type_id: 1, state: 2, children_count: 2, time_spent_sum: 0, parents: [], members: [] },
+    { id: 10, type_id: 1, state: 2, children_count: 2, time_spent_sum: 0, parents: [], members: [], title: 'Barrel, small 01' },
     {
       id: 11, type_id: 2, state: 3, children_count: 0, time_spent_sum: 600,
       parents: [{ id: 10, type_id: 1 }], members: [{ user_id: 7, type: 2 }, { user_id: 8, type: 1 }],
-      properties: { id_500: [2] }, tag_ids: [41], lane_id: 5, board_id: 9,
+      properties: { id_500: [2] }, tag_ids: [44, 43, 41], lane_id: 5, board_id: 9, title: 'lod00',
       first_moved_to_in_progress_at: '2026-01-10T09:00:00.000Z', last_moved_to_done_at: '2026-03-01T09:00:00.000Z',
     },
     {
       id: 12, type_id: 2, state: 3, children_count: 0, time_spent_sum: 120, parents: [], members: [{ user_id: 7, type: 2 }],
+      tag_ids: [42], title: '01 - Crate',
       first_moved_to_in_progress_at: '2026-02-01T09:00:00.000Z', last_moved_to_done_at: '2026-02-03T09:00:00.000Z',
     },
     { id: 13, type_id: 1, state: 3, children_count: 0, time_spent_sum: 300, parents: [{ id: 20, type_id: 4 }], members: [] },
@@ -73,7 +75,7 @@ describe('buildItems', () => {
     { card_id: 11, column_id: 91, changed: '2026-01-12T00:00:00.000Z' },
     { card_id: 11, column_id: 93, changed: '2026-03-01T00:00:00.000Z' },
   ];
-  const items = buildItems({ cards, cardTypes, customProperties, propertyValues, boards, timeLogs, history });
+  const items = buildItems({ cards, cardTypes, customProperties, propertyValues, boards, tags, timeLogs, history });
   const byId = new Map(items.map((entry) => [entry.id, entry]));
 
   test('decodes type, pipeline and complexity', () => {
@@ -112,6 +114,24 @@ describe('buildItems', () => {
   test('counts moves back to an earlier column', () => {
     assert.equal(byId.get(11).returns, 1);
     assert.equal(byId.get(12).returns, 0);
+  });
+
+  test('reads the object kind, rework tag, series, epic and stage count', () => {
+    const stage = byId.get(11);
+    assert.equal(stage.kind, 'interior + prop', 'only generic kind words, in a fixed order; other tag names are ignored');
+    assert.equal(stage.novelty, 'новый');
+    assert.equal(stage.series, 'barrel', 'the first word of the object title');
+    assert.equal(stage.stages, '1–3');
+    assert.equal(stage.epic, null);
+    const lonely = byId.get(12);
+    assert.deepEqual([lonely.kind, lonely.novelty, lonely.series, lonely.stages], [null, 'переработка', 'crate', null]);
+    const whole = byId.get(13);
+    assert.deepEqual([whole.epic, whole.stages, whole.novelty], [20, 'нет стадий', null]);
+  });
+
+  test('measures hours logged after the first move to a review column', () => {
+    assert.ok(Math.abs(byId.get(11).afterReviewShare - 2 / 3) < 1e-9);
+    assert.equal(byId.get(12).afterReviewShare, null, 'never in review');
   });
 
   test('inSample keeps finished leaf work cards with hours and dates', () => {
@@ -190,6 +210,22 @@ describe('backtest', () => {
     const rows = backtest(items, [TYPE_ONLY], { freezeAt: 40 * DAY });
     assert.equal(rows.length, 20);
     assert.ok(rows.every((row) => row.history === 40 && row.predictions['тип'].p50 === 10));
+  });
+
+  test('leave-one-out also learns from later cards, which is why it flatters', () => {
+    // Две пачки: ранняя по 10 часов, поздняя по 100. Честная проверка поздние карточки предсказать не может.
+    const items = [
+      ...Array.from({ length: 40 }, (_, i) => item({ hours: 10, start: i, end: i + 0.5 })),
+      ...Array.from({ length: 40 }, (_, i) => item({ hours: 100, start: 100 + i * 0.01, end: 200 })),
+    ];
+    const late = (rows) => rows.filter((row) => row.actual === 100);
+    const honest = late(backtest(items, [TYPE_ONLY]));
+    assert.equal(honest.length, 40);
+    assert.ok(honest.every((row) => row.predictions['тип'].p50 === 10));
+    const flattering = late(leaveOneOut(items, [TYPE_ONLY]));
+    assert.equal(flattering.length, 40);
+    assert.ok(flattering.every((row) => row.predictions['тип'].p80 === 100));
+    assert.ok(score(flattering, 'тип').loss < score(honest, 'тип').loss);
   });
 
   test('ignores cards outside the sample', () => {
@@ -314,6 +350,7 @@ describe('score and compare', () => {
     assert.equal(result.below80, 0.75);
     assert.equal(result.within30, 0.25);
     assert.equal(result.within50, 0.75);
+    assert.equal(result.withinFactor, 0.5, 'only 10 and 15 are within 1.5 times of 10');
     assert.ok(Math.abs(result.missFactor - Math.sqrt(3)) < 1e-9);
     assert.equal(result.spread, 2);
     assert.deepEqual(result.levels, [1, 0]);

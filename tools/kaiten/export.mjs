@@ -5,6 +5,7 @@
 //   node --env-file=<файл .env> tools/kaiten/export.mjs dump --dir <папка>       сохранить справочники и карточки
 //   node --env-file=<файл .env> tools/kaiten/export.mjs timelogs --dir <папка>   досохранить записи времени
 //   node --env-file=<файл .env> tools/kaiten/export.mjs history --dir <папка>    досохранить историю перемещений
+//   node --env-file=<файл .env> tools/kaiten/export.mjs descriptions --dir <папка>  досохранить тексты описаний
 //   node tools/kaiten/export.mjs summary --dir <папка>                           сводка без имён и названий объектов
 //
 // Нужны переменные KAITEN_DOMAIN, KAITEN_SPACE_ID, KAITEN_TOKEN (см. .env.example).
@@ -265,6 +266,24 @@ async function history({ client, dir }) {
   });
 }
 
+// Тексты описаний карточек: обычный список карточек их не отдаёт, нужен отдельный параметр.
+async function descriptions({ client, dir }) {
+  const spaces = loadFrom(dir, 'spaces');
+  if (!spaces) throw new Error('В папке нет spaces.json: сначала выполните dump в эту же папку.');
+  if (existsSync(path.join(dir, 'descriptions.json'))) {
+    throw new Error('Файл descriptions.json в этой папке уже есть. Выгрузки не перезаписываются.');
+  }
+  const rows = [];
+  for (const space of spaces) {
+    for (const condition of [1, 2]) {
+      const list = await client.getAll('/cards', { space_id: space.id, condition, additional_card_fields: 'description' });
+      rows.push(...list.filter((card) => card.description).map((card) => ({ card_id: card.id, description: card.description })));
+    }
+  }
+  saveTo(dir, 'descriptions', rows);
+  console.log(`Описания: карточек с текстом ${rows.length}.`);
+}
+
 const ABSENCE = /отпуск|отсутств|больнич|отгул|выходн|vacation|holiday|sick|day[ -]?off|absence|pto\b/i;
 
 function countBy(rows, keyOf) {
@@ -337,7 +356,7 @@ function summary({ dir }) {
 }
 
 async function main() {
-  const commands = { probe, dump, timelogs, history, summary };
+  const commands = { probe, dump, timelogs, history, descriptions, summary };
   const args = parseArgs(process.argv.slice(2));
   if (!commands[args.command]) throw new Error(`Команда: ${Object.keys(commands).join(' | ')}`);
 

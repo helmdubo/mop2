@@ -19,6 +19,12 @@ export const STAGE_TYPES = [
 ];
 export const WORK_TYPES = [...OBJECT_TYPES, ...STAGE_TYPES];
 
+// Метки с общими названиями вида объекта и метка «переработка существующего объекта».
+// Названия остальных меток в расчётах не участвуют: это могут быть названия проектов.
+export const KIND_WORDS = ['architecture', 'interior', 'exterior', 'vehicle', 'prop', 'decor', 'unique', 'midpoly', 'texture', 'environment'];
+export const REWORK_TAG = 'refactoring';
+const REVIEW_COLUMN = /review|ревью/i;
+
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 const mean = (values) => (values.length ? sum(values) / values.length : NaN);
 
@@ -58,12 +64,13 @@ export const REWORK_WORDS = /fix|правк|feedback|фидб[еэ]к|review|р�
 function logsByCard(timeLogs) {
   const cards = new Map();
   for (const log of timeLogs || []) {
-    if (!cards.has(log.card_id)) cards.set(log.card_id, { minutes: 0, rework: 0, byUser: new Map(), first: null, last: null });
+    if (!cards.has(log.card_id)) cards.set(log.card_id, { minutes: 0, rework: 0, byUser: new Map(), first: null, last: null, entries: [] });
     const entry = cards.get(log.card_id);
     entry.minutes += log.time_spent || 0;
     if (log.comment && REWORK_WORDS.test(log.comment)) entry.rework += log.time_spent || 0;
     entry.byUser.set(log.user_id, (entry.byUser.get(log.user_id) || 0) + (log.time_spent || 0));
     const day = time(log.for_date);
+    entry.entries.push({ day, minutes: log.time_spent || 0 });
     if (day !== null) {
       entry.first = entry.first === null ? day : Math.min(entry.first, day);
       entry.last = entry.last === null ? day : Math.max(entry.last, day);
@@ -72,8 +79,9 @@ function logsByCard(timeLogs) {
   return cards;
 }
 
-// Из истории перемещений: сколько раз карточку возвращали из более позднего столбца в более ранний.
-function returnsByCard(history, columnOrder) {
+// Из истории перемещений: сколько раз карточку возвращали из более позднего столбца в более ранний
+// и когда её впервые перевели в столбец ревью.
+function movesByCard(history, columns) {
   const moves = new Map();
   for (const row of history || []) {
     if (!moves.has(row.card_id)) moves.set(row.card_id, []);
@@ -84,24 +92,32 @@ function returnsByCard(history, columnOrder) {
     rows.sort((a, b) => time(a.changed) - time(b.changed));
     let returns = 0;
     for (let i = 1; i < rows.length; i += 1) {
-      const before = columnOrder.get(rows[i - 1].column_id);
-      const after = columnOrder.get(rows[i].column_id);
+      const before = columns.get(rows[i - 1].column_id);
+      const after = columns.get(rows[i].column_id);
       if (before && after && before.board === after.board && after.order < before.order) returns += 1;
     }
-    result.set(cardId, returns);
+    const review = rows.find((row) => columns.get(row.column_id)?.review);
+    result.set(cardId, { returns, firstReview: review ? time(review.changed) : null });
   }
   return result;
 }
 
-export function buildItems({ cards, cardTypes, customProperties, propertyValues, boards = [], timeLogs = null, history = null }) {
+const firstWord = (title) => String(title || '').toLowerCase().split(/[^a-zа-яё]+/i).find((word) => word.length >= 3) ?? null;
+
+export function buildItems({ cards, cardTypes, customProperties, propertyValues, boards = [], tags = [], timeLogs = null, history = null }) {
   const typeName = new Map(cardTypes.map((type) => [type.id, type.name]));
+  const tagName = new Map(tags.map((tag) => [tag.id, String(tag.name || '').trim().toLowerCase()]));
   const complexityOf = complexityReader(customProperties, propertyValues);
   const logs = logsByCard(timeLogs);
-  const columnOrder = new Map();
+  const columns = new Map();
   for (const board of boards) {
-    for (const column of board.columns || []) columnOrder.set(column.id, { board: board.id, order: column.sort_order });
+    for (const column of board.columns || []) {
+      columns.set(column.id, { board: board.id, order: column.sort_order, review: REVIEW_COLUMN.test(column.title || '') });
+    }
   }
-  const returns = history ? returnsByCard(history, columnOrder) : null;
+  const moves = history ? movesByCard(history, columns) : null;
+  const cardById = new Map(cards.map((card) => [card.id, card]));
+  const epicOf = (card) => (card?.parents || []).find((parent) => typeName.get(parent.type_id) === 'Epic')?.id ?? null;
 
   return cards.map((card) => {
     const type = typeName.get(card.type_id) || `тип ${card.type_id}`;
@@ -128,18 +144,40 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
     const moved = time(card.first_moved_to_in_progress_at);
     const done = time(card.last_moved_to_done_at);
 
+    // Объект карточки: родитель-объект у стадии, сама карточка у объекта без стадий.
+    const objectId = parent && OBJECT_TYPES.includes(parentType) ? parent.id : null;
+    const objectCard = objectId !== null ? cardById.get(objectId) ?? null : OBJECT_TYPES.includes(type) ? card : null;
+    const names = (card.tag_ids || []).map((id) => tagName.get(id)).filter(Boolean);
+    const kinds = KIND_WORDS.filter((word) => names.includes(word));
+    let stages = null;
+    if (objectCard) stages = objectCard.children_count >= 6 ? '6 и больше' : objectCard.children_count >= 4 ? '4–5' : objectCard.children_count >= 1 ? '1–3' : 'нет стадий';
+
+    // Доля часов, записанных после первого перевода в столбец ревью: нижняя оценка правок после показа.
+    const firstReview = moves?.get(card.id)?.firstReview ?? null;
+    let afterReviewShare = null;
+    if (firstReview !== null && log && log.minutes > 0) {
+      afterReviewShare = sum(log.entries.filter((entry) => entry.day !== null && entry.day > firstReview).map((entry) => entry.minutes)) / log.minutes;
+    }
+
     return {
       id: card.id,
       type,
       pipeline,
       parentId: parent ? parent.id : null,
       // Объект — родитель типа «объект». Эпик объединяет объекты пака и объектом не считается.
-      objectId: parent && OBJECT_TYPES.includes(parentType) ? parent.id : null,
+      objectId,
+      epic: epicOf(objectCard ?? card),
+      // Серия — первое слово названия объекта. Само слово в отчёты не выводится.
+      series: firstWord((objectCard ?? card).title),
+      kind: kinds.length ? kinds.join(' + ') : null,
+      novelty: names.length ? (names.includes(REWORK_TAG) ? 'переработка' : 'новый') : null,
+      stages,
       leaf: !card.children_count,
       state: card.state,
       hours: (card.time_spent_sum || 0) / 60,
       loggedHours: log ? log.minutes / 60 : null,
       reworkShare: log && log.minutes > 0 ? log.rework / log.minutes : null,
+      afterReviewShare,
       complexity: complexityOf(card),
       tags: new Set(card.tag_ids || []),
       lane: card.lane_id ?? null,
@@ -154,7 +192,7 @@ export function buildItems({ cards, cardTypes, customProperties, propertyValues,
       moved,
       done,
       estimate: card.estimate_workload > 0 ? card.estimate_workload : null,
-      returns: returns ? returns.get(card.id) ?? 0 : null,
+      returns: moves ? moves.get(card.id)?.returns ?? 0 : null,
     };
   });
 }
@@ -342,20 +380,36 @@ export function backtest(items, models, { minClass = MIN_CLASS, minHistory = 30,
     const cutoff = freezeAt ?? target.start;
     const train = sample.filter((item) => item.id !== target.id && item.end < cutoff);
     if (train.length < minHistory) continue;
-    const predictions = {};
-    for (const model of models) predictions[model.name] = predict(train, target, model, { minClass, shrink });
-    if (Object.values(predictions).some((prediction) => prediction === null)) continue;
-    rows.push({
-      id: target.id,
-      object: target.objectId,
-      group: target.objectId ?? `card-${target.id}`,
-      start: target.start,
-      actual: target.hours,
-      history: train.length,
-      predictions,
-    });
+    const row = testRow(target, train, models, { minClass, shrink });
+    if (row) rows.push(row);
   }
   return rows;
+}
+
+function testRow(target, train, models, options) {
+  const predictions = {};
+  for (const model of models) predictions[model.name] = predict(train, target, model, options);
+  if (Object.values(predictions).some((prediction) => prediction === null)) return null;
+  return {
+    id: target.id,
+    object: target.objectId,
+    group: target.objectId ?? `card-${target.id}`,
+    start: target.start,
+    actual: target.hours,
+    history: train.length,
+    predictions,
+  };
+}
+
+// Проверка «без одной»: карточка сравнивается с классом, собранным по всем остальным карточкам,
+// в том числе по тем, что сделаны позже неё. Так проверять проще, но это не прогноз: в классе
+// оказываются соседи карточки по той же пачке работ, которых в момент оценки ещё не было.
+// Нужна, чтобы показать, насколько такая проверка приукрашивает результат.
+export function leaveOneOut(items, models, { minClass = MIN_CLASS, shrink = 5 } = {}) {
+  const sample = items.filter(inSample).sort((a, b) => a.start - b.start);
+  return sample
+    .map((target) => testRow(target, sample.filter((item) => item.id !== target.id), models, { minClass, shrink }))
+    .filter(Boolean);
 }
 
 // Штраф за промах квантиля (pinball loss): чем меньше, тем лучше. Считается в логарифмах часов,
@@ -380,6 +434,8 @@ export function score(rows, name, { levelsCount = null } = {}) {
     below80: share((row) => row.actual <= of(row).p80),
     within30: share((row) => Math.abs(row.actual / of(row).p50 - 1) <= 0.3),
     within50: share((row) => Math.abs(row.actual / of(row).p50 - 1) <= 0.5),
+    // «В полтора раза»: факт не больше чем в 1,5 раза выше или ниже P50.
+    withinFactor: share((row) => Math.max(row.actual / of(row).p50, of(row).p50 / row.actual) <= 1.5),
     missFactor: Math.exp(quantile(rows.map((row) => Math.abs(Math.log(row.actual / of(row).p50))), 0.5)),
     spread: quantile(rows.map((row) => of(row).p80 / of(row).p50), 0.5),
     loss: mean(rows.map((row) => rowLoss(row, name))),

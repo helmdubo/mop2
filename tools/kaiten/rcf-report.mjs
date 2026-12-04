@@ -17,14 +17,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadFrom, parseArgs, reconcile } from './export.mjs';
 import {
-  MIN_CLASS, WORK_TYPES, backtest, buildItems, bundles, classTable, compare, inSample, objectSizeOracle,
-  personFactors, personStability, quantile, score, summarize, typeResiduals, varianceShare,
+  KIND_WORDS, MIN_CLASS, OBJECT_TYPES, REWORK_TAG, WORK_TYPES, backtest, buildItems, bundles, classTable, compare, inSample,
+  leaveOneOut, objectSizeOracle, personFactors, personStability, quantile, score, summarize, typeResiduals, varianceShare,
 } from './rcf.mjs';
 
 const DAY = 86400000;
 const BASE = 'тип';
-// Общие слова о категории объекта: метку с таким названием можно показать.
-const CATEGORY_WORDS = new Set(['prop', 'props', 'interior', 'exterior', 'vehicle', 'unique', 'texture', 'environment', 'building', 'weapon', 'nature', 'modular']);
+// Общие слова о виде объекта: метку с таким названием можно показать.
+const CATEGORY_WORDS = new Set([...KIND_WORDS, REWORK_TAG]);
+// Что в тексте описания могло бы заранее говорить о размере работы.
+const DESCRIPTION_SIGNS = [
+  ['число полигонов или треугольников', /\d[\d\s.,]*\s*(k|к|тыс)?\.?\s*(tris?\b|triangles?|треуг|poly(gon)?s?\b|полигон)/i],
+  ['размер текстур', /\b(256|512|1024|2048|4096|8192)\b|\b[1248]k\b/i],
+  ['габариты в метрах или сантиметрах', /\d+([.,]\d+)?\s*(м|см|m|cm|meters?|метр)\b/i],
+  ['количество штук или вариантов', /\b\d+\s*(шт|pcs|pieces|вариант|variants?)\b|\bx\s?\d+\b/i],
+  ['оценка в часах', /\d+\s*(h\b|hours?\b|ч\b|час)/i],
+  ['ссылка', /https?:\/\//i],
+  ['картинка', /!\[|<img|\.(png|jpe?g)\b/i],
+];
 // Слова, по которым в названии можно было бы узнать стиль или движок проекта.
 const STYLE_WORDS = /unreal|\bue\s?\d?\b|unity|godot|cryengine|stylized|styliz|realis|photoreal|\bpbr\b|hand.?paint|low.?poly|cartoon|toon|стилиз|реализ|движок|engine|style|стиль/i;
 
@@ -49,6 +59,7 @@ export function loadDump(dir) {
     spaces: loadFrom(dir, 'spaces') || [],
     timeLogs: loadFrom(dir, 'time_logs'),
     history: loadFrom(dir, 'location_history'),
+    descriptions: loadFrom(dir, 'descriptions'),
   };
   return { ...dump, items: withObjectSize(buildItems(dump)) };
 }
@@ -172,6 +183,30 @@ function map({ dump }) {
   console.log(`\nТем (lane) в выборке: ${sizes((item) => item.lane).length}; карточек по темам: ${sizes((item) => item.lane).join(', ')}.`);
   console.log(`Досок в выборке: ${sizes((item) => item.board).length}; карточек по доскам: ${sizes((item) => item.board).join(', ')}.`);
 
+  // Содержимое задач: что в карточке есть кроме полей.
+  const cardById = new Map(cards.map((card) => [card.id, card]));
+  const has = (list, test) => list.filter((item) => test(cardById.get(item.id))).length;
+  const objects = items.filter((item) => OBJECT_TYPES.includes(item.type));
+  console.log(`\nСодержимое карточек. Производственных ${work.length}: с описанием ${has(work, (card) => card.description_filled)}, с файлами ${has(work, (card) => (card.files || []).length > 0)}, с комментариями ${has(work, (card) => card.comments_total > 0)}, с чек-листами ${has(work, (card) => (card.checklists || []).length > 0)}, со сроком ${has(work, (card) => card.due_date)}.`);
+  console.log(`  Объектов ${objects.length}: с описанием ${has(objects, (card) => card.description_filled)}, с файлами ${has(objects, (card) => (card.files || []).length > 0)}.`);
+  if (dump.descriptions) {
+    const text = new Map(dump.descriptions.map((row) => [row.card_id, row.description]));
+    const described = objects.filter((item) => text.has(item.id));
+    console.log(`  Тексты описаний выгружены. У объектов с описанием (${described.length}) длина текста, символов (четверть / медиана / три четверти): ${[0.25, 0.5, 0.75].map((p) => Math.round(quantile(described.map((item) => text.get(item.id).length), p))).join(' / ')}.`);
+    console.log('  В скольких описаниях объектов встречается:');
+    for (const [name, pattern] of DESCRIPTION_SIGNS) console.log(`    ${name}: ${described.filter((item) => pattern.test(text.get(item.id))).length}`);
+  }
+
+  // Ревью: дописывают ли время после перевода карточки в столбец ревью.
+  const reviewed = sample.filter((item) => item.afterReviewShare !== null);
+  if (reviewed.length) {
+    const after = total(reviewed.map((item) => item.afterReviewShare * item.hours)) / total(reviewed.map((item) => item.hours));
+    console.log(`\nСтолбец ревью: через него прошли ${reviewed.length} карточек выборки. После первого перевода на ревью записано ${pct(after)} их часов.`);
+    console.log(`  Ничего не дописано: ${reviewed.filter((item) => item.afterReviewShare === 0).length}; дописано больше 10% часов: ${reviewed.filter((item) => item.afterReviewShare > 0.1).length}; больше 30%: ${reviewed.filter((item) => item.afterReviewShare > 0.3).length}.`);
+    const waiting = items.filter((item) => WORK_TYPES.includes(item.type) && item.leaf && item.state !== 3 && item.hours > 0 && item.afterReviewShare !== null);
+    console.log(`  Не в «Готово», но уже побывали на ревью: ${waiting.length}; из них после ревью ничего не дописано: ${waiting.filter((item) => item.afterReviewShare === 0).length}.`);
+  }
+
   // Стиль и движок: есть ли о них хоть слово в названиях. Сами названия не печатаются.
   const titles = [
     ...dump.spaces.map((space) => space.title),
@@ -273,6 +308,11 @@ function spread({ dump }) {
     ['квартал начала работы', (item) => quarter(item.start)],
     ['тема × квартал', (item) => `${item.lane}|${quarter(item.start)}`],
     ['объект (стадии одного объекта)', (item) => item.objectId],
+    ['пак (эпик)', (item) => item.epic],
+    ['серия (первое слово названия объекта)', (item) => item.series],
+    ['вид объекта (набор общих меток)', (item) => item.kind],
+    ['новый объект или переработка (метка)', (item) => item.novelty],
+    ['число стадий объекта (итоговое)', (item) => item.stages],
     ...dump.tags.map((tag, index) => ({ tag, index, n: sample.filter((item) => item.tags.has(tag.id)).length }))
       .filter(({ n }) => n >= 20 && n <= sample.length - 20)
       .map(({ tag, index }) => [`метка ${index + 1}`, (item) => (item.tags.has(tag.id) ? 1 : 0)]),
@@ -318,9 +358,13 @@ function spread({ dump }) {
     if (item.hours > quantile(values, 0.8)) return 'выше P80';
     return item.hours <= quantile(values, 0.5) ? 'не выше P50' : 'между';
   };
+  const afterReview = (group) => {
+    const reviewed = group.filter((item) => item.afterReviewShare !== null);
+    return reviewed.length ? pct(total(reviewed.map((item) => item.afterReviewShare * item.hours)) / total(reviewed.map((item) => item.hours))) : '—';
+  };
   console.log('\nХвост (карточки выше P80 своего типа) против обычных (не выше P50):');
   printTable(
-    ['часть', 'карточек', 'доля часов со словами о правках', 'были возвраты', 'время писали двое и больше', 'сложность выше простой', 'дней от первой записи до последней'],
+    ['часть', 'карточек', 'доля часов со словами о правках', 'доля часов после первого ревью', 'были возвраты', 'время писали двое и больше', 'сложность выше простой', 'дней от первой записи до последней'],
     ['не выше P50', 'между', 'выше P80'].map((part) => {
       const group = sample.filter((item) => position(item) === part);
       const share = (test) => pct(group.filter(test).length / group.length);
@@ -328,6 +372,7 @@ function spread({ dump }) {
       return [
         part, group.length,
         rework.length ? pct(total(rework) / rework.length) : '—',
+        afterReview(group),
         group.length && group[0].returns !== null ? share((item) => item.returns >= 1) : '—',
         share((item) => item.performers >= 2),
         share((item) => item.complexity !== null && item.complexity !== 'Простая'),
@@ -352,6 +397,13 @@ function models(dump) {
     { name: 'тип + пайплайн', levels: [['type', 'pipeline'], ['type'], []] },
     { name: 'тип + пайплайн + сложность', levels: [['type', 'pipeline', 'complexity'], ['type', 'complexity'], ['type'], []] },
     { name: 'тип + тема', levels: [['type', 'lane'], ['type'], []] },
+    { name: 'тип + вид объекта', levels: [['type', 'kind'], ['type'], []] },
+    { name: 'тип + новый или переработка', levels: [['type', 'novelty'], ['type'], []] },
+    { name: 'тип + вид + новый или переработка', levels: [['type', 'kind', 'novelty'], ['type', 'novelty'], ['type'], []] },
+    { name: 'тип + пак (эпик)', levels: [['type', 'epic'], ['type'], []] },
+    { name: 'тип + серия', levels: [['type', 'series'], ['type'], []] },
+    { name: 'серия без типа', levels: [['series'], ['type'], []] },
+    { name: 'ЗАРАНЕЕ НЕИЗВЕСТНО: тип + число стадий объекта', levels: [['type', 'stages'], ['type'], []] },
     ...tagModels,
     { name: 'тип, очистка по человеку', levels: [['type'], []], person: true },
     { name: 'тип + сложность, очистка по человеку', levels: [['type', 'complexity'], ['type'], []], person: true },
@@ -418,6 +470,21 @@ function backtestCommand({ dump }) {
   const rolling = backtest(dump.items, list);
   printScores('Скользящая проверка: каждая карточка предсказана по карточкам, работа над которыми закончилась до её начала', rolling, list);
   printOwnClass(rolling, list);
+
+  // Та же таблица при проверке «без одной»: в класс попадают и будущие соседи карточки.
+  const loo = leaveOneOut(dump.items, list);
+  const only = (rows, name) => rows.filter((row) => row.predictions[name].level === 0);
+  console.log('\nЧестная по времени проверка против проверки «без одной» (в классе есть и карточки, сделанные позже).');
+  printTable(
+    ['вариант классов', 'промах, раз: по времени', 'без одной', 'в полтора раза от P50: по времени', 'без одной', 'P80/P50: по времени', 'без одной', 'свой класс: по времени', 'без одной'],
+    list.filter((model) => !model.person && !model.derive && !model.recent).map((model) => {
+      const a = score(rolling, model.name);
+      const b = score(loo, model.name);
+      return [model.name, num(a.missFactor, 2), num(b.missFactor, 2), pct(a.withinFactor), pct(b.withinFactor), num(a.spread, 2), num(b.spread, 2),
+        pct(only(rolling, model.name).length / rolling.length), pct(only(loo, model.name).length / loo.length)];
+    }),
+  );
+  console.log(`  Проверено карточек: по времени ${rolling.length}, без одной ${loo.length}.`);
 
   console.log(`\nКлассы «${BASE}» по кварталу начала работы: насколько прогноз держится во времени.`);
   const quarters = [...new Set(rolling.map((row) => quarter(row.start)))].sort();
