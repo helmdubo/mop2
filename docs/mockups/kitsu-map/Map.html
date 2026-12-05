@@ -106,6 +106,17 @@ p { margin: 0; }
 .drawer dd { margin: 0; }
 .box { border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
 .two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+/* Пирамида */
+.pyr { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); row-gap: 4px; column-gap: 20px; align-items: center; }
+.pyr .slot { display: flex; justify-content: center; }
+.tier { height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 2px; font-weight: 600; }
+.tier.first { background: var(--accent); color: var(--on-accent); }
+.tier.next { background: var(--selected); color: var(--accent); border: 1px solid var(--accent); }
+.tier.out { background: var(--neutral-bg); color: var(--neutral-ink); border: 1px dashed var(--line); }
+.pyr .need { display: flex; flex-direction: column; line-height: 1.3; }
+.pyr .need b { font-weight: 600; }
+.pyr .need span { font-size: 12px; color: var(--muted); }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 6px; }
 @media (max-width: 1000px) {
   .layers, .roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flow { grid-template-columns: 1fr; }
@@ -122,16 +133,37 @@ p { margin: 0; }
   <h1>Производственный домен по образцу Kitsu</h1>
   <p class="note">Схема к документу <code>docs/kitsu-screen-map.md</code>. Только производство ассетов и локаций (environment art). Время, оценки, срезы и деньги — соседние домены, здесь их нет. Тексты интерфейса — по-английски, пояснения — по-русски. Доска, панель карточки и экран Time в принятом виде лежат в <code>docs/mockups/step2/</code>.</p>
   <nav class="toc">
-    <a href="#layers">1. Что строить первым</a>
-    <a href="#constructor">2. Конструктор</a>
-    <a href="#roles">3. Меню по ролям</a>
-    <a href="#setup">4. Настройка проекта</a>
-    <a href="#lead">5. Домашний экран лида</a>
+    <a href="#pyramid">1. Пирамида слоёв</a>
+    <a href="#layers">2. Что в каждом слое</a>
+    <a href="#constructor">3. Конструктор</a>
+    <a href="#roles">4. Меню по ролям</a>
+    <a href="#setup">5. Настройка проекта</a>
+    <a href="#lead">6. Домашний экран лида</a>
   </nav>
 </header>
 
+<section id="pyramid" class="stack">
+  <h2>1. Пирамида слоёв</h2>
+  <p class="note">По аналогии с пирамидой потребностей Маслоу: верхний ярус не держится без нижних, поэтому строим снизу вверх. Справа — какую потребность студии закрывает ярус. Окна по ролям можно делать параллельно с работой и ревью: это порядок меню, а не новые данные.</p>
+  <div class="pyr">
+    <div class="slot"><div class="tier out" style="width:36%">Соседние домены</div></div><div class="need"><b>Управлять по данным</b><span>время, прогноз, выводы, деньги</span></div>
+    <div class="slot"><div class="tier next" style="width:45%">Связи и события</div></div><div class="need"><b>Не вводить дважды</b><span>Discord, Google Drive, SVN, бот</span></div>
+    <div class="slot"><div class="tier next" style="width:54%">Окна по ролям</div></div><div class="need"><b>Видеть только своё</b><span>свой экран и меню у каждой роли</span></div>
+    <div class="slot"><div class="tier next" style="width:63%">Решение ревью</div></div><div class="need"><b>Доверять статусам</b><span>принять или вернуть с причиной</span></div>
+    <div class="slot"><div class="tier first" style="width:72%">Работа со стадиями</div></div><div class="need"><b>Вести работу</b><span>таблица, доска, назначения, история</span></div>
+    <div class="slot"><div class="tier first" style="width:81%">Проект из шаблона</div></div><div class="need"><b>Иметь, к чему прикрепить работу</b><span>проект, локации, ассеты, стадии</span></div>
+    <div class="slot"><div class="tier first" style="width:90%">Каталог и шаблоны</div></div><div class="need"><b>Говорить на одном языке</b><span>стадии, типы ассетов, статусы</span></div>
+    <div class="slot"><div class="tier out" style="width:100%">Фундамент</div></div><div class="need"><b>Существовать</b><span>люди, роли, вход — в MOP уже есть</span></div>
+  </div>
+  <div class="row" style="gap:18px">
+    <span><span class="swatch" style="background:var(--accent)"></span>первая рабочая версия</span>
+    <span><span class="swatch" style="background:var(--selected);border:1px solid var(--accent)"></span>дальше в производственном домене</span>
+    <span><span class="swatch" style="background:var(--neutral-bg);border:1px dashed var(--line)"></span>вне домена</span>
+  </div>
+</section>
+
 <section id="layers" class="stack">
-  <h2>1. Что строить первым</h2>
+  <h2>2. Что в каждом слое</h2>
   <p class="note">Каждый слой опирается на предыдущий. Первая рабочая версия — слои 1–3: после них студии не нужен Kaiten для учёта работы. Окна по ролям (5) можно делать вместе с 3 и 4.</p>
   <div class="layers">
     <div class="layer"><span class="num">1</span><b>Каталог и шаблоны</b><ul><li>стадии</li><li>типы ассетов с набором стадий</li><li>статусы с категорией</li><li>шаблоны проектов</li></ul></div>
@@ -145,7 +177,7 @@ p { margin: 0; }
 </section>
 
 <section id="constructor" class="stack">
-  <h2>2. Конструктор: от каталога студии до работы в проекте</h2>
+  <h2>3. Конструктор: от каталога студии до работы в проекте</h2>
   <p class="note">Как в Kitsu: стадии и статусы живут в каталоге студии, проект выбирает из него нужное и может заменить набор стадий у типа ассета. Шаблон — снимок настроек проекта; правка шаблона не меняет уже созданные проекты. Так lod00 во всех проектах — одна стадия, и её можно сравнивать (вопрос 1).</p>
   <div class="flow">
     <div class="node"><span class="title">Studio catalog</span><span class="who">галочка «менять справочники»</span>
@@ -167,7 +199,7 @@ p { margin: 0; }
 </section>
 
 <section id="roles" class="stack">
-  <h2>3. Меню по ролям</h2>
+  <h2>4. Меню по ролям</h2>
   <p class="note">Как в Kitsu: у каждой роли свой домашний экран (подсвечен) и только свои окна. Это удобство, а не защита: что человек видит и меняет, решает база. У человека с двумя ролями меню — объединение. Домашние экраны — вопрос 4.</p>
   <div class="roles">
     <div class="role">
@@ -199,7 +231,7 @@ p { margin: 0; }
 </section>
 
 <section id="setup" class="stack">
-  <h2>4. Настройка проекта (конструктор)</h2>
+  <h2>5. Настройка проекта (конструктор)</h2>
   <p class="note">Одно окно вместо двух мест, где в Kitsu путаются: справа весь каталог студии с отметками, слева — что взято в проект. Новую стадию можно завести прямо отсюда: она попадает в каталог и сразу в проект. Образец Kitsu — настройки производства плюс шаблоны.</p>
   <div class="wire">
     <div class="shell">
@@ -246,7 +278,7 @@ p { margin: 0; }
 </section>
 
 <section id="lead" class="stack">
-  <h2>5. Домашний экран Cell Lead</h2>
+  <h2>6. Домашний экран Cell Lead</h2>
   <p class="note">Образец Kitsu — у супервайзера главная таблица сразу отфильтрована по его отделу, а рядом «мои проверки». Здесь — очередь ревью сверху и таблица своей ячейки, сгруппированная по локациям. Справа — панель ассета: сводка стадий, связи с Discord, Drive и SVN, решение по стадии в ревью. Картинок в MOP нет: показ открывается ссылкой в тред.</p>
   <div class="wire">
     <div class="shell">
