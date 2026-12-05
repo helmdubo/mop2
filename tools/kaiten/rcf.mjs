@@ -877,6 +877,23 @@ export function anchors(objects, groupOf, { first = 3, minRest = 3, classOf = (o
   };
 }
 
+// Полосы часов: сколько работ попало в каждый интервал и какая доля всех часов в нём лежит.
+// edges — нижние границы полос; верхняя граница входит в полосу («60–80» — больше 60 и не больше 80).
+export function hourBands(hours, edges) {
+  const all = sum(hours);
+  return edges.map((low, index) => {
+    const high = edges[index + 1] ?? Infinity;
+    const inside = hours.filter((value) => value > low && value <= high);
+    return {
+      low,
+      high,
+      count: inside.length,
+      countShare: hours.length ? inside.length / hours.length : NaN,
+      hoursShare: all ? sum(inside) / all : NaN,
+    };
+  });
+}
+
 // Сколько измерений выдерживает выборка: на сколько классов её делит набор признаков
 // и какая доля карточек остаётся в классах не меньше minClass.
 export function classCoverage(items, features, { minClass = MIN_CLASS } = {}) {

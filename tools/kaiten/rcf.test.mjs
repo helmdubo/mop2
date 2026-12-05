@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MIN_CLASS, REWORK_WORDS, anchors, backtest, bottomUp, buildItems, buildObjects, bundles, classCoverage, classTable, compare, groupSums,
+  MIN_CLASS, REWORK_WORDS, anchors, backtest, bottomUp, buildItems, buildObjects, bundles, classCoverage, classTable, compare, groupSums, hourBands,
   inSample, leaveOneOut, objectSizeOracle, randomPackages, shareCheck, stageShares,
   personFactors, personStability, predict, quantile, score, siblingCalibre, spearman, typeResiduals, varianceShare,
 } from './rcf.mjs';
@@ -472,6 +472,23 @@ describe('packages of objects', () => {
     assert.equal(result.groups, 2);
     assert.ok(Math.abs(result.byAnchors - 1) < 1e-9, 'within a theme all objects are alike');
     assert.equal(result.worstByHistory, 4, 'the general history, mostly small objects, misses the large theme four times over');
+  });
+});
+
+describe('hourBands', () => {
+  test('put each work into one band; the upper edge belongs to the band', () => {
+    const bands = hourBands([8, 16, 30, 80, 81, 300], [0, 16, 40, 60, 80]);
+    assert.deepEqual(bands.map((band) => band.count), [2, 1, 0, 1, 2], '16 is "up to 16", 80 is "60–80", 81 is "over 80"');
+    assert.equal(bands.at(-1).high, Infinity);
+    assert.ok(Math.abs(bands.at(-1).hoursShare - 381 / 515) < 1e-12);
+    assert.ok(Math.abs(bands[0].countShare - 2 / 6) < 1e-12);
+    assert.equal(bands.reduce((a, band) => a + band.count, 0), 6, 'nothing is lost and nothing is counted twice');
+  });
+
+  test('an empty list gives empty bands', () => {
+    const bands = hourBands([], [0, 40]);
+    assert.deepEqual(bands.map((band) => band.count), [0, 0]);
+    assert.ok(Number.isNaN(bands[0].countShare));
   });
 });
 

@@ -10,6 +10,7 @@
 //   node tools/kaiten/rcf-report.mjs macro --dir <папка выгрузки>        макроуровень: суммы по пакетам объектов
 //   node tools/kaiten/rcf-report.mjs micro --dir <папка выгрузки>        микроуровень: ритм работы над карточкой
 //   node tools/kaiten/rcf-report.mjs forensics --dir <папка выгрузки>    форма записей времени: норма дня, округление, записи задним числом
+//   node tools/kaiten/rcf-report.mjs slicing --dir <папка выгрузки>      нарезка: укладываются ли карточки и объекты в лимиты часов
 //   node tools/kaiten/rcf-report.mjs coverage --dir <папка выгрузки>     какую долю часов покрывает выборка
 //   node tools/kaiten/rcf-report.mjs classes --dir <папка выгрузки>      таблицы классов: N, P50, P80
 //   node tools/kaiten/rcf-report.mjs spread --dir <папка выгрузки>       что несёт разброс часов
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { loadFrom, parseArgs, reconcile } from './export.mjs';
 import {
   KIND_WORDS, MIN_CLASS, OBJECT_TYPES, REWORK_TAG, WORK_TYPES, anchors, backtest, bottomUp, buildItems, buildObjects, bundles, classCoverage,
-  classTable, compare, groupSums, inSample, leaveOneOut, objectSizeOracle, personFactors, personStability, quantile, randomPackages,
+  classTable, compare, groupSums, hourBands, inSample, leaveOneOut, objectSizeOracle, personFactors, personStability, quantile, randomPackages,
   score, shareCheck, spearman, stageShares, summarize, typeResiduals, varianceShare,
 } from './rcf.mjs';
 import {
@@ -1376,6 +1377,250 @@ export function forensicsPage(dump, names, { withPeople = true } = {}) {
   });
 }
 
+// ---------- Нарезка: укладываются ли стадии и объекты в лимиты ----------
+
+// Линейка взята из внешней рекомендации, которую получил Founder: стадия желательно 16–40 часов,
+// потолок 60–80; объект целиком 40–120; тяжелее 120–150 — делить. Это мерка, а не вывод.
+const STAGE_EDGES = [0, 16, 40, 60, 80];
+const OBJECT_EDGES = [0, 40, 120, 150, 300];
+const STAGE_LIMIT = 80;
+const OBJECT_LIMIT = 150;
+const bandLabel = (band) => (band.high === Infinity ? `больше ${band.low}` : band.low === 0 ? `до ${band.high}` : `${band.low}–${band.high}`);
+
+function slicingData(dump) {
+  const numbers = laneNumbers(dump);
+  // Кто и в какие дни писал время на каждую карточку.
+  const byCard = new Map();
+  for (const log of dump.timeLogs || []) {
+    if (!(log.time_spent > 0)) continue;
+    if (!byCard.has(log.card_id)) byCard.set(log.card_id, { users: new Map(), days: new Set() });
+    const entry = byCard.get(log.card_id);
+    entry.users.set(log.user_id, (entry.users.get(log.user_id) || 0) + log.time_spent);
+    entry.days.add(String(log.for_date).slice(0, 10));
+  }
+  const peopleOf = (ids) => {
+    const users = new Map();
+    const days = new Set();
+    for (const id of ids) {
+      const entry = byCard.get(id);
+      if (!entry) continue;
+      for (const [user, minutes] of entry.users) users.set(user, (users.get(user) || 0) + minutes);
+      for (const day of entry.days) days.add(day);
+    }
+    const all = total([...users.values()]);
+    const sorted = [...days].sort();
+    return {
+      people: users.size,
+      mainShare: all ? Math.max(...users.values()) / all : NaN,
+      activeDays: days.size,
+      span: sorted.length ? (Date.parse(sorted.at(-1)) - Date.parse(sorted[0])) / DAY + 1 : NaN,
+    };
+  };
+  const themeOf = (item) => numbers.get(item.lane) ?? '—';
+
+  // Карточка на доске: лист производственного типа с часами. Стадия — в том числе без оболочки;
+  // объект, который вели одной карточкой без стадий, — тоже одна карточка на доске.
+  const cards = dump.items.filter((item) => WORK_TYPES.includes(item.type) && item.leaf && item.hours > 0).map((item) => ({
+    id: item.id,
+    objectId: item.objectId,
+    kind: OBJECT_TYPES.includes(item.type) ? 'объект одной карточкой' : 'стадия',
+    type: item.type,
+    finished: item.state === 3,
+    theme: themeOf(item),
+    hours: item.hours,
+    ...peopleOf([item.id]),
+  }));
+
+  // Объект: оболочка верхнего уровня, свои часы плюс часы стадий.
+  const objects = buildObjects(dump.items).filter((object) => object.hours > 0).map((object) => {
+    const timed = object.members.filter((member) => member.hours > 0);
+    const sameType = new Map();
+    for (const member of timed) sameType.set(member.type, (sameType.get(member.type) || 0) + 1);
+    return {
+      id: object.id,
+      type: object.type,
+      finished: object.state === 3,
+      theme: themeOf(object),
+      hours: object.hours,
+      stages: object.members.length,
+      timedStages: timed.length,
+      // Признаки контейнера: в одной оболочке несколько вложенных оболочек, несколько стадий одного типа
+      // или несколько вариантов в названии.
+      nested: object.members.filter((member) => OBJECT_TYPES.includes(member.type)).length,
+      repeated: sameType.size ? Math.max(...sameType.values()) : 0,
+      variants: object.variants,
+      epic: object.epic !== null,
+      largestStage: timed.length ? Math.max(...timed.map((member) => member.hours)) : 0,
+      ...peopleOf([object.id, ...object.members.map((member) => member.id)]),
+    };
+  });
+  return { cards, objects };
+}
+
+function slicing({ dump }) {
+  if (!dump.timeLogs) {
+    console.log('Записей времени в выгрузке нет.');
+    return;
+  }
+  const { cards, objects } = slicingData(dump);
+  const dates = dump.timeLogs.map((log) => String(log.for_date).slice(0, 10)).sort();
+  const hoursOf = (list) => total(list.map((entry) => entry.hours));
+  console.log(`Записи времени есть с ${dates[0]} по ${dates.at(-1)}. Отсутствия и внутренние карточки не считаются.`);
+  console.log(`Карточек на доске с часами: ${cards.length} (${Math.round(hoursOf(cards))} ч): стадий ${cards.filter((card) => card.kind === 'стадия').length}, объектов одной карточкой ${cards.filter((card) => card.kind !== 'стадия').length}. В «Готово» ${cards.filter((card) => card.finished).length}, не в «Готово» ${cards.filter((card) => !card.finished).length}.`);
+  console.log(`Объектов с часами (оболочка плюс стадии): ${objects.length} (${Math.round(hoursOf(objects))} ч). Оболочка в «Готово» у ${objects.filter((object) => object.finished).length}, не в «Готово» у ${objects.filter((object) => !object.finished).length}.`);
+
+  const bandTable = (title, list, edges) => {
+    console.log(`\n${title}`);
+    const groups = [['в «Готово»', list.filter((entry) => entry.finished)], ['не в «Готово» (часы — нижняя граница)', list.filter((entry) => !entry.finished)]];
+    printTable(['полоса, ч', ...groups.flatMap(([name]) => [`${name}: работ`, 'доля работ', 'доля часов'])], edges.map((_, index) => {
+      const cells = groups.flatMap(([, group]) => {
+        const band = hourBands(group.map((entry) => entry.hours), edges)[index];
+        return [band.count, pct(band.countShare), pct(band.hoursShare)];
+      });
+      return [bandLabel(hourBands([], edges)[index]), ...cells];
+    }));
+    for (const [name, group] of groups) {
+      if (group.length) console.log(`  ${name}: работ ${group.length}, часов ${Math.round(hoursOf(group))}, самая большая ${num(Math.max(...group.map((entry) => entry.hours)), 0)} ч.`);
+    }
+  };
+  bandTable('1. Карточки на доске: стадии и объекты одной карточкой вместе', cards, STAGE_EDGES);
+  bandTable('1а. Только стадии', cards.filter((card) => card.kind === 'стадия'), STAGE_EDGES);
+  bandTable('1б. Только объекты, которые вели одной карточкой', cards.filter((card) => card.kind !== 'стадия'), STAGE_EDGES);
+  bandTable('2. Объекты: оболочка плюс стадии', objects, OBJECT_EDGES);
+
+  // Кто и как долго делал работы сверх порога.
+  const describe = (title, list) => {
+    if (!list.length) {
+      console.log(`  ${title}: нет.`);
+      return;
+    }
+    const share = (test) => pct(list.filter(test).length / list.length);
+    const q = (valueOf) => [0.25, 0.5, 0.75].map((p) => Math.round(quantile(list.map(valueOf), p))).join(' / ');
+    console.log(`  ${title}: работ ${list.length}, из них не в «Готово» ${list.filter((entry) => !entry.finished).length}; часов ${Math.round(hoursOf(list))}.`);
+    console.log(`    Время писали: один человек — ${share((entry) => entry.people === 1)}, двое — ${share((entry) => entry.people === 2)}, трое и больше — ${share((entry) => entry.people >= 3)}. Доля часов главного исполнителя (медиана): ${pct(quantile(list.map((entry) => entry.mainShare), 0.5))}.`);
+    console.log(`    Календарных дней от первой записи до последней (четверть / медиана / три четверти): ${q((entry) => entry.span)}; дней с записями: ${q((entry) => entry.activeDays)}.`);
+    console.log(`    Один человек и не дольше трёх недель (21 день): ${share((entry) => entry.people === 1 && entry.span <= 21)}; не дольше трёх недель при любом числе людей: ${share((entry) => entry.span <= 21)}.`);
+  };
+  console.log('\n3. Работы сверх порога: сколько людей и как долго.');
+  describe(`Карточки больше ${STAGE_LIMIT} ч`, cards.filter((card) => card.hours > STAGE_LIMIT));
+  describe('Карточки 60–80 ч', cards.filter((card) => card.hours > 60 && card.hours <= STAGE_LIMIT));
+  describe('Для сравнения, карточки 16–40 ч', cards.filter((card) => card.hours > 16 && card.hours <= 40));
+  describe(`Объекты больше ${OBJECT_LIMIT} ч`, objects.filter((object) => object.hours > OBJECT_LIMIT));
+  describe('Объекты 120–150 ч', objects.filter((object) => object.hours > 120 && object.hours <= OBJECT_LIMIT));
+  describe('Для сравнения, объекты 40–120 ч', objects.filter((object) => object.hours > 40 && object.hours <= 120));
+
+  // По типам: какие карточки выходят за порог.
+  const bigCards = cards.filter((card) => card.hours > STAGE_LIMIT);
+  const byType = new Map();
+  for (const card of cards) {
+    const entry = byType.get(card.type) || { all: 0, big: 0, bigHours: 0 };
+    entry.all += 1;
+    if (card.hours > STAGE_LIMIT) {
+      entry.big += 1;
+      entry.bigHours += card.hours;
+    }
+    byType.set(card.type, entry);
+  }
+  console.log(`\n4. Карточки больше ${STAGE_LIMIT} ч по типам (всего ${bigCards.length}):`);
+  printTable(['тип', 'карточек', `из них больше ${STAGE_LIMIT} ч`, 'доля', 'доля часов всех таких карточек'], [...byType.entries()].filter(([, entry]) => entry.big > 0).sort((a, b) => b[1].big - a[1].big).map(([type, entry]) => [
+    type, entry.all, entry.big, pct(entry.big / entry.all), pct(entry.bigHours / hoursOf(bigCards)),
+  ]));
+
+  // По темам.
+  console.log('\n5. По темам. Номер темы — «доска.тема», как в остальных разделах; названия — в локальном файле.');
+  const themes = [...new Set([...cards.map((card) => card.theme), ...objects.map((object) => object.theme)])].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }));
+  printTable(
+    ['тема', 'карточек', `больше ${STAGE_LIMIT} ч`, 'доля часов темы в них', 'самая большая карточка, ч', 'объектов', `больше ${OBJECT_LIMIT} ч`, 'из них не в «Готово»', 'доля часов темы в них', 'самый большой объект, ч'],
+    themes.map((theme) => {
+      const own = cards.filter((card) => card.theme === theme);
+      const ownObjects = objects.filter((object) => object.theme === theme);
+      const big = own.filter((card) => card.hours > STAGE_LIMIT);
+      const bigObjects = ownObjects.filter((object) => object.hours > OBJECT_LIMIT);
+      return [
+        theme, own.length, big.length, own.length ? pct(hoursOf(big) / hoursOf(own)) : '—', own.length ? num(Math.max(...own.map((card) => card.hours)), 0) : '—',
+        ownObjects.length, bigObjects.length, bigObjects.filter((object) => !object.finished).length,
+        ownObjects.length ? pct(hoursOf(bigObjects) / hoursOf(ownObjects)) : '—', ownObjects.length ? num(Math.max(...ownObjects.map((object) => object.hours)), 0) : '—',
+      ];
+    }),
+  );
+
+  // Гигант — объект или контейнер?
+  const giants = objects.filter((object) => object.hours > OBJECT_LIMIT);
+  const usual = objects.filter((object) => object.hours <= OBJECT_LIMIT);
+  console.log(`\n6. Гигант — объект или контейнер? Объекты больше ${OBJECT_LIMIT} ч (${giants.length}) против остальных (${usual.length}).`);
+  const signs = [
+    ['стадий нет: объект вели одной карточкой', (object) => object.stages === 0],
+    ['стадий 1–3', (object) => object.stages >= 1 && object.stages <= 3],
+    ['стадий 4–5', (object) => object.stages >= 4 && object.stages <= 5],
+    ['стадий 6 и больше', (object) => object.stages >= 6],
+    ['есть две и больше стадий одного типа с часами', (object) => object.repeated >= 2],
+    ['внутри есть вложенная оболочка', (object) => object.nested > 0],
+    ['в названии два варианта и больше', (object) => object.variants !== '1'],
+    ['лежит в эпике', (object) => object.epic],
+    ['тип Unique asset', (object) => object.type === 'Unique asset'],
+    ['самая большая стадия больше 80 ч', (object) => object.largestStage > STAGE_LIMIT],
+  ];
+  printTable(['признак', `у гигантов (${giants.length})`, `у остальных (${usual.length})`], signs.map(([name, test]) => [
+    name, giants.length ? `${giants.filter(test).length} (${pct(giants.filter(test).length / giants.length)})` : '—', `${usual.filter(test).length} (${pct(usual.filter(test).length / usual.length)})`,
+  ]));
+  const container = (object) => object.repeated >= 2 || object.nested > 0 || object.variants !== '1';
+  console.log(`  Хотя бы один признак контейнера (повтор типа стадии, вложенная оболочка, несколько вариантов в названии): у гигантов ${giants.filter(container).length} из ${giants.length}, у остальных ${usual.filter(container).length} из ${usual.length}.`);
+  const plain = giants.filter((object) => !container(object));
+  console.log(`  Гигантов без единого такого признака: ${plain.length}; часов в них ${Math.round(hoursOf(plain))} из ${Math.round(hoursOf(giants))}.`);
+  // Что было бы, если бы гиганта считали по стадиям: укладываются ли его стадии в порог.
+  const giantStages = cards.filter((card) => card.objectId !== null && giants.some((object) => object.id === card.objectId));
+  console.log(`  Стадий внутри гигантов: ${giantStages.length}; из них больше ${STAGE_LIMIT} ч — ${giantStages.filter((card) => card.hours > STAGE_LIMIT).length}; гигантов, у которых ни одна стадия не превышает ${STAGE_LIMIT} ч: ${giants.filter((object) => object.stages > 0 && object.largestStage <= STAGE_LIMIT).length}.`);
+}
+
+// Локальная страница: ранжированный список по темам с настоящими названиями. Только для Founder.
+export function slicingPage(dump, { masked = false } = {}) {
+  const { cards, objects } = slicingData(dump);
+  const cardById = new Map(dump.cards.map((card) => [card.id, card]));
+  const lanes = new Map();
+  dump.boards.forEach((board, index) => (board.lanes || []).forEach((lane, laneIndex) => lanes.set(`${index + 1}.${laneIndex + 1}`, `${board.title} / ${lane.title}`)));
+  const esc = (text) => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // masked — копия без названий, чтобы проверить вид страницы, не показывая настоящих имён объектов.
+  const titleOf = (id, label) => (masked ? label : cardById.get(id)?.title);
+  const hours = (value) => String(Math.round(value));
+  // Номер темы вида «2.4» — не дробь: невидимый разделитель не даёт странице заменить точку запятой.
+  const themeLabel = (theme) => String(theme).replace('.', '\u2060.');
+  const stateName = (finished) => (finished ? 'Готово' : 'не закрыта');
+  const table = (header, rows) => `<table><tr>${header.map((cell) => `<th>${esc(cell)}</th>`).join('')}</tr>${rows.map((row) => `<tr${row.mark ? ' style="color:var(--mark);font-weight:600"' : ''}>${row.cells.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table>`;
+  const themes = [...new Set([...cards.map((card) => card.theme), ...objects.map((object) => object.theme)])].sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }));
+  const sections = themes.map((theme) => {
+    const ownObjects = objects.filter((object) => object.theme === theme).sort((a, b) => b.hours - a.hours);
+    const ownCards = cards.filter((card) => card.theme === theme).sort((a, b) => b.hours - a.hours);
+    const objectTable = table(
+      ['место', 'объект', 'тип', 'часы', 'стадий', 'людей', 'дней от первой записи до последней', 'состояние'],
+      ownObjects.map((object, index) => ({ mark: object.hours > OBJECT_LIMIT, cells: [index + 1, titleOf(object.id, `объект ${index + 1}`), object.type, hours(object.hours), object.stages, object.people, hours(object.span), stateName(object.finished)] })),
+    );
+    const cardTable = table(
+      ['место', 'карточка', 'объект', 'тип', 'часы', 'людей', 'дней от первой записи до последней', 'состояние'],
+      ownCards.map((card, index) => ({ mark: card.hours > STAGE_LIMIT, cells: [index + 1, titleOf(card.id, `карточка ${index + 1}`), card.objectId !== null ? titleOf(card.objectId, 'объект') : '—', card.type, hours(card.hours), card.people, hours(card.span), stateName(card.finished)] })),
+    );
+    const bigObjects = ownObjects.filter((object) => object.hours > OBJECT_LIMIT);
+    const bigCards = ownCards.filter((card) => card.hours > STAGE_LIMIT);
+    return {
+      title: masked ? `Тема ${themeLabel(theme)}` : `Тема ${themeLabel(theme)}: ${lanes.get(theme) ?? ''}`,
+      lead: `Объектов с часами ${ownObjects.length}, карточек с часами ${ownCards.length}. Цветом — сверх порога: объект больше ${OBJECT_LIMIT} часов, карточка больше ${STAGE_LIMIT}.`,
+      chart: `<h3>Объекты по убыванию часов</h3>${objectTable}<h3>Карточки по убыванию часов</h3>${cardTable}`,
+      notes: [
+        `Объектов больше ${OBJECT_LIMIT} часов: ${bigObjects.length}; в них ${Math.round(total(bigObjects.map((object) => object.hours)))} часов из ${Math.round(total(ownObjects.map((object) => object.hours)))} по объектам темы.`,
+        `Карточек больше ${STAGE_LIMIT} часов: ${bigCards.length}; в них ${Math.round(total(bigCards.map((card) => card.hours)))} часов из ${Math.round(total(ownCards.map((card) => card.hours)))} по карточкам темы.`,
+      ],
+    };
+  });
+  return page({
+    title: 'Нарезка работ в Kaiten: кто сверх порога',
+    intro: [
+      `Снято ${new Date().toISOString().slice(0, 10)} по выгрузке Kaiten. Страница лежит только на этом компьютере: в ней настоящие названия.`,
+      `Пороги — мерка из внешней рекомендации, а не вывод: карточка до ${STAGE_LIMIT} часов, объект (оболочка плюс стадии) до ${OBJECT_LIMIT}. Часы незакрытых работ — нижняя граница.`,
+      'Часы здесь — оплаченное время, отнесённое на карточку: в них весь рабочий день, а не чистое время работы. Людей в списках нет: это список работ, а не оценка исполнителей.',
+    ],
+    sections,
+  });
+}
+
 // ---------- Люди: только в локальный файл ----------
 
 function local({ dump, dir }) {
@@ -1432,11 +1677,13 @@ function local({ dump, dir }) {
   writeFileSync(path.join(out, 'places.json'), JSON.stringify(places, null, 2), 'utf8');
   // Страница с графиками по форме записей времени: открывается двойным щелчком, внешних файлов не тянет.
   if (dump.timeLogs) writeFileSync(path.join(out, 'forensics.html'), forensicsPage(dump, names), 'utf8');
-  console.log(`Записано в папку выгрузки, подпапка rcf: people.json (людей: ${rows.length}), tag-numbers.json (меток: ${tagIndex.length}), places.json (досок: ${places.boards.length}), forensics.html (страница с графиками). На экран имена и названия не выводятся.`);
+  // Ранжированный список работ по темам с настоящими названиями: кто сверх порога нарезки.
+  if (dump.timeLogs) writeFileSync(path.join(out, 'slicing.html'), slicingPage(dump), 'utf8');
+  console.log(`Записано в папку выгрузки, подпапка rcf: people.json (людей: ${rows.length}), tag-numbers.json (меток: ${tagIndex.length}), places.json (досок: ${places.boards.length}), forensics.html (страница с графиками), slicing.html (список работ по темам). На экран имена и названия не выводятся.`);
 }
 
 async function main() {
-  const commands = { sources, map, coverage, dimensions, classes, spread, objects: objectsCommand, themes, groups, macro, micro, forensics, backtest: backtestCommand, sensitivity, local };
+  const commands = { sources, map, coverage, dimensions, classes, spread, objects: objectsCommand, themes, groups, macro, micro, forensics, slicing, backtest: backtestCommand, sensitivity, local };
   const args = parseArgs(process.argv.slice(2));
   if (!commands[args.command]) throw new Error(`Команда: ${Object.keys(commands).join(' | ')}`);
   commands[args.command]({ dump: loadDump(args.dir), dir: args.dir });
