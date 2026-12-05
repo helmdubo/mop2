@@ -42,7 +42,8 @@ p { margin: 0; }
 .box { border: 1px solid var(--line); border-radius: 2px; padding: 6px 9px 7px; background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
 .box.built { border-left: 3px solid var(--ok-ink); }
 .box.mock { border-left: 3px solid var(--accent); }
-.box.prop { border-left: 3px dashed var(--warn-ink); }
+.box.brief { border-left: 3px dashed var(--warn-ink); }
+.box.here { border-left: 3px dotted var(--danger-ink); }
 .box .title { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .box .title b { font-weight: 600; }
 .box .hash { color: var(--muted); font-size: 11px; }
@@ -127,7 +128,8 @@ p { margin: 0; }
     <span class="cap">Обозначения</span>
     <span class="box built" style="display:inline-flex;padding:2px 8px">собрано в вебе</span>
     <span class="box mock" style="display:inline-flex;padding:2px 8px">есть принятый макет</span>
-    <span class="box prop" style="display:inline-flex;padding:2px 8px">предлагается</span>
+    <span class="box brief" style="display:inline-flex;padding:2px 8px">в брифе или плане, не собрано</span>
+    <span class="box here" style="display:inline-flex;padding:2px 8px">предложено в этом документе</span>
     <span class="tag">Step 3</span><span class="cap">шаг сборки</span>
   </div>
   <nav class="toc">
@@ -160,27 +162,27 @@ p { margin: 0; }
     <div class="panel-col"><b>→ Card panel</b><br>перетаскивание = действие</div>
 
     <div class="group cap"></div>
-    <div class="box built"><div class="title"><b>Tree</b><span class="hash">#tree</span><span class="tag ok">Step 2</span></div><div class="who">главная таблица Kitsu: выделение, массовые действия, итоги — <span class="tag warn">предлагается</span></div></div>
+    <div class="box built"><div class="title"><b>Tree</b><span class="hash">#tree</span><span class="tag ok">Step 2</span></div><div class="who">приёмы главной таблицы Kitsu: выделение, массовые действия, итоги — <span class="tag warn">в брифе, не собрано</span></div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Paste from sheet</b><span class="tag">Step 2–3</span></div><div class="who">предпросмотр, «обновить существующие»</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Paste from sheet</b><span class="tag">Step 2–3</span></div><div class="who">предпросмотр, «обновить существующие»</div></div></div>
     <div class="panel-col"><b>→ Card panel</b></div>
 
     <div class="group cap"></div>
-    <div class="box prop"><div class="title"><b>Review queue</b><span class="hash">#review</span><span class="tag">Step 2 D</span></div><div class="who">проверяющий; в Kitsu — My Checks</div></div>
+    <div class="box brief"><div class="title"><b>Review queue</b><span class="hash">#review</span><span class="tag">Step 2 D</span></div><div class="who">проверяющий; в Kitsu — My Checks</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Show message</b></div><div class="who">ссылка в тред Discord</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Show message</b></div><div class="who">ссылка в тред Discord</div></div></div>
     <div class="panel-col"><b>→ Card panel</b><br>Accept / Return</div>
 
     <div class="group cap"></div>
-    <div class="box prop"><div class="title"><b>Slices</b><span class="hash">#slices</span><span class="tag">Step 3</span></div><div class="who">все проекты по сроку; Team Lead, PM, Founder; лид — свои пакеты</div></div>
+    <div class="box brief"><div class="title"><b>Slices</b><span class="hash">#slices</span><span class="tag">Step 3</span></div><div class="who">все проекты по сроку; Team Lead, PM, Founder; лид — свои пакеты</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Slice</b><span class="hash">#slices/&lt;id&gt;</span></div><div class="who">состав, срок, дедлайн, прогноз, пакеты</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Slice</b><span class="hash">#slices/&lt;id&gt;</span></div><div class="who">состав, срок, дедлайн, прогноз, пакеты</div></div></div>
     <div class="panel-col"><b>→ Card panel</b></div>
 
     <div class="group cap"></div>
-    <div class="box prop"><div class="title"><b>Exceptions</b><span class="hash">#exceptions</span><span class="tag">Step 3</span></div><div class="who">Team Lead, PM, Founder; лид — своя ячейка</div></div>
+    <div class="box brief"><div class="title"><b>Exceptions</b><span class="hash">#exceptions</span><span class="tag">Step 3</span></div><div class="who">Team Lead, PM, Founder; лид — своя ячейка</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Slice</b></div><div class="who">для сдвига прогноза</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Slice</b></div><div class="who">для сдвига прогноза</div></div></div>
     <div class="panel-col"><b>→ Card panel</b></div>
 
     <div class="sep"></div>
@@ -192,23 +194,23 @@ p { margin: 0; }
     <div class="panel-col"><b>→ Card panel</b></div>
 
     <div class="group cap"></div>
-    <div class="box prop"><div class="title"><b>Load</b><span class="hash">#load</span><span class="tag">Step 3</span></div><div class="who">люди × недели, часы по срезам; вносит лид</div></div>
+    <div class="box brief"><div class="title"><b>Load</b><span class="hash">#load</span><span class="tag">Step 3</span></div><div class="who">люди × недели, часы по срезам; вносит лид</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Allocation</b></div><div class="who">часы на срез в неделю</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Allocation</b></div><div class="who">часы на срез в неделю</div></div></div>
     <div class="panel-col">—</div>
 
     <div class="sep"></div>
 
     <div class="group cap">Money</div>
-    <div class="box prop"><div class="title"><b>Invoices</b><span class="hash">#invoices</span><span class="tag">Step 4</span></div><div class="who">PM — часы; Founder — всё, включая суммы</div></div>
+    <div class="box brief"><div class="title"><b>Invoices</b><span class="hash">#invoices</span><span class="tag">Step 4</span></div><div class="who">PM — часы; Founder — всё, включая суммы</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Invoice</b></div><div class="who">строки, апрувы; документ и оплата — Founder</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Invoice</b></div><div class="who">строки, апрувы; документ и оплата — Founder</div></div></div>
     <div class="panel-col"><b>→ Card panel</b></div>
 
     <div class="group cap">Insights</div>
-    <div class="box prop"><div class="title"><b>Insights</b><span class="hash">#insights</span><span class="tag">Step 5–6</span></div><div class="who">Founder, Team Lead, PM; деньги — Founder</div></div>
+    <div class="box brief"><div class="title"><b>Insights</b><span class="hash">#insights</span><span class="tag">Step 5–6</span></div><div class="who">Founder, Team Lead, PM; деньги — Founder</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Decisions</b></div><div class="who">решения разбора</div></div></div>
+    <div class="subs"><div class="box brief"><div class="title"><b>Decisions</b></div><div class="who">решения разбора</div></div></div>
     <div class="panel-col">—</div>
 
     <div class="sep"></div>
@@ -218,15 +220,15 @@ p { margin: 0; }
     <div class="arrow">→</div>
     <div class="subs">
       <div class="box built"><div class="title"><b>Person</b><span class="hash">#people/&lt;id&gt;</span></div><div class="who">роли, контакты; сводка — <span class="tag">Step 5</span></div></div>
-      <div class="box prop"><div class="title"><b>Personal time</b><span class="tag">Step 2 E · 3</span></div><div class="who">балансы, сводка месяца — Founder, PM</div></div>
-      <div class="box prop"><div class="title"><b>Discord check</b><span class="tag">Step 2 E</span></div><div class="who">Founder</div></div>
+      <div class="box brief"><div class="title"><b>Personal time</b><span class="tag">Step 2 E · 3</span></div><div class="who">балансы, сводка месяца — Founder, PM</div></div>
+      <div class="box brief"><div class="title"><b>Discord check</b><span class="tag">Step 2 E</span></div><div class="who">Founder</div></div>
     </div>
     <div class="panel-col">—</div>
 
     <div class="group cap">Dictionaries</div>
     <div class="box built"><div class="title"><b>Projects</b><span class="hash">#projects</span><span class="tag ok">Step 1–2</span></div><div class="who">сейчас: темы и PM проекта</div></div>
     <div class="arrow">→</div>
-    <div class="subs"><div class="box prop"><div class="title"><b>Project</b><span class="hash">#projects/&lt;id&gt;</span></div><div class="who">Lanes · Participants · Board · Labels · Standing cards · Rate (Founder)</div></div></div>
+    <div class="subs"><div class="box here"><div class="title"><b>Project</b><span class="hash">#projects/&lt;id&gt;</span></div><div class="who">Lanes · Participants · Board · Labels · Standing cards · Rate (Founder)</div></div></div>
     <div class="panel-col">—</div>
 
     <div class="group cap"></div>
@@ -253,7 +255,7 @@ p { margin: 0; }
 <section id="tree">
   <div class="wire-caption">
     <h2>2. Tree — главная таблица и панель объекта</h2>
-    <p class="note">Образец Kitsu — общая таблица ассетов: строка — объект, столбец — стадия, шапка и первый столбец закреплены, выделение строк и ячеек, полоса массовых действий, итог внизу по фильтру. Всё это бриф уже просит (массовые действия, вставка из таблицы, итоги). Меню показывает вариант Б из вопроса 1: проект выбран вверху и все экраны проекта показывают его. Справа — панель объекта со сводкой стадий вместо отдельной страницы ассета (вопрос 2). Оценки, остаток и сложность — шаг 3.</p>
+    <p class="note">Образец Kitsu — общая таблица ассетов: строка — объект, столбец — стадия, шапка и первый столбец закреплены, выделение строк и ячеек, полоса массовых действий, итог внизу по фильтру. Всё это бриф уже просит (массовые действия, вставка из таблицы, итоги). Меню показывает вариант Б из вопроса 1: проект выбран вверху, и доска, дерево и страница проекта показывают его; списки по всем проектам остаются со своим фильтром. Справа — панель объекта со сводкой стадий вместо отдельной страницы ассета (вопрос 2, предложено в этом документе). Оценки, остаток и сложность — шаг 3.</p>
   </div>
   <div class="wire">
     <div class="shell">
@@ -289,9 +291,9 @@ p { margin: 0; }
                 <tr><td colspan="9" class="lane">Skyscrapers · 3 objects</td></tr>
                 <tr class="sel"><td class="first"><span class="check on"></span>Tower A</td><td>New</td><td><div class="cell-st">Done<span class="who">Dana Whitlow</span></div></td><td class="selcell"><div class="cell-st">In Progress<span class="who">Mira Castell</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td>64h</td><td>41h</td><td>28h</td></tr>
                 <tr class="sel"><td class="first"><span class="check on"></span>Tower B</td><td>New</td><td><div class="cell-st">In Progress<span class="who">Sven Arkady</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td><td>52h</td><td>9h</td><td>44h</td></tr>
-                <tr><td class="first"><span class="check"></span>Tower C</td><td>Review</td><td><div class="cell-st">Done<span class="who">Dana Whitlow</span></div></td><td><div class="cell-st">Review<span class="who">Tomas Reik</span></div></td><td>—</td><td>—</td><td>30h</td><td>33h</td><td>2h</td></tr>
+                <tr><td class="first"><span class="check"></span>Tower C</td><td>Review</td><td><div class="cell-st">Done<span class="who">Tomas Reik</span></div></td><td><div class="cell-st">Review<span class="who">Tomas Reik</span></div></td><td>—</td><td>—</td><td>30h</td><td>33h</td><td>2h</td></tr>
                 <tr><td colspan="9" class="lane">Industrial zone · 2 objects</td></tr>
-                <tr class="sel"><td class="first"><span class="check on"></span>Warehouse</td><td>New</td><td><div class="cell-st">Done<span class="who">Ilya Brandt</span></div></td><td><div class="cell-st">In Progress<span class="who">Mira Castell</span> <span class="tag warn">On hold</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td><td>40h</td><td>29h</td><td>16h</td></tr>
+                <tr class="sel"><td class="first"><span class="check on"></span>Warehouse</td><td>New</td><td><div class="cell-st">Done<span class="who">Ilya Brandt</span></div></td><td><div class="cell-st">In Progress<span class="who">Ilya Brandt</span> <span class="tag warn">On hold</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td><td>40h</td><td>29h</td><td>16h</td></tr>
                 <tr><td class="first"><span class="check"></span>Boiler house</td><td>New</td><td><div class="cell-st">New<span class="who">Ilya Brandt</span></div></td><td>—</td><td>—</td><td>—</td><td>28h</td><td>0h</td><td>28h</td></tr>
               </tbody>
               <tfoot><tr><td class="first">5 objects · 18 cards</td><td></td><td colspan="4" class="cap" style="font-weight:400">totals follow the filters</td><td>214h</td><td>112h</td><td>118h</td></tr></tfoot>
@@ -452,7 +454,7 @@ p { margin: 0; }
 <section id="invoices">
   <div class="wire-caption">
     <h2>6. Invoices глазами PM</h2>
-    <p class="note">В Kitsu аналога нет: его бюджет — про затраты, не про счета клиенту. PM работает только с часами; ставка, суммы, документ и оплата — только у Founder (рамка с пунктиром показывает, что PM этого не видит). Рядом со строкой — сверка с вилкой. Шаг 4.</p>
+    <p class="note">В Kitsu аналога нет: его бюджет — про затраты, не про счета клиенту. PM работает только с часами; ставка, суммы, документ и оплата — только у Founder (рамка с пунктиром показывает, что PM этого не видит). Рядом со строкой — сверка с вилкой. Кто корректирует часы к оплате — открытый вопрос брифа; на рисунке — как Founder решил на старте: только он. Шаг 4.</p>
   </div>
   <div class="wire">
     <div class="main">
@@ -465,8 +467,8 @@ p { margin: 0; }
         <thead><tr><th>Card</th><th>Logged</th><th>Adjustments</th><th>To bill</th><th>Client agreed</th><th>Corridor</th></tr></thead>
         <tbody>
           <tr><td>Tower A · ref/blockout</td><td>14h</td><td>—</td><td>14h</td><td>—</td><td><span class="tag ok">in · ±20%</span></td></tr>
-          <tr><td>Warehouse · ref/blockout</td><td>11h</td><td>−2h · Jonas Hale · newcomer learning</td><td>9h</td><td>—</td><td><span class="tag ok">in · ±30%</span></td></tr>
-          <tr><td>Crane rail · ref/blockout</td><td>18h</td><td>−4h · Petra Novak · over the agreed limit</td><td>14h</td><td>—</td><td><span class="tag danger">out · ±20%</span></td></tr>
+          <tr><td>Warehouse · ref/blockout</td><td>11h</td><td>−2h · Founder · newcomer learning</td><td>9h</td><td>—</td><td><span class="tag ok">in · ±30%</span></td></tr>
+          <tr><td>Crane rail · ref/blockout</td><td>18h</td><td>−4h · Founder · over the agreed limit</td><td>14h</td><td>—</td><td><span class="tag danger">out · ±20%</span></td></tr>
         </tbody>
         <tfoot><tr><td>3 cards</td><td>43h</td><td></td><td>37h</td><td></td><td></td></tr></tfoot>
       </table>
