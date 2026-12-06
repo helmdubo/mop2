@@ -131,14 +131,12 @@ p { margin: 0; }
 
 <header class="stack">
   <h1>Производственный домен по образцу Kitsu</h1>
-  <p class="note">Схема к документу <code>docs/kitsu-screen-map.md</code>. Только производство ассетов и локаций (environment art). Время, оценки, срезы и деньги — соседние домены, здесь их нет. Тексты интерфейса — по-английски, пояснения — по-русски. Доска, панель карточки и экран Time в принятом виде лежат в <code>docs/mockups/step2/</code>.</p>
+  <p class="note">Схема к документу <code>docs/kitsu-screen-map.md</code>. Только производство ассетов и локаций (environment art). Время, оценки, срезы и деньги — соседние домены, здесь их нет. Тексты интерфейса — по-английски, пояснения — по-русски. Доска, панель карточки и экран Time в принятом виде лежат в <code>docs/mockups/step2/</code>. Экраны по ярусам — <code>Screens.html</code>.</p>
   <nav class="toc">
     <a href="#pyramid">1. Пирамида слоёв</a>
     <a href="#layers">2. Что в каждом слое</a>
     <a href="#constructor">3. Конструктор</a>
-    <a href="#roles">4. Меню по ролям</a>
-    <a href="#setup">5. Настройка проекта</a>
-    <a href="#lead">6. Домашний экран лида</a>
+    <a href="Screens.html">4. Экраны по ярусам → Screens.html</a>
   </nav>
 </header>
 
@@ -151,8 +149,8 @@ p { margin: 0; }
     <div class="slot"><div class="tier next" style="width:54%">Окна по ролям</div></div><div class="need"><b>Видеть только своё</b><span>свой экран и меню у каждой роли</span></div>
     <div class="slot"><div class="tier next" style="width:63%">Решение ревью</div></div><div class="need"><b>Доверять статусам</b><span>принять или вернуть с причиной</span></div>
     <div class="slot"><div class="tier first" style="width:72%">Работа со стадиями</div></div><div class="need"><b>Вести работу</b><span>таблица, доска, назначения, история</span></div>
-    <div class="slot"><div class="tier first" style="width:81%">Проект из шаблона</div></div><div class="need"><b>Иметь, к чему прикрепить работу</b><span>проект, локации, ассеты, стадии</span></div>
-    <div class="slot"><div class="tier first" style="width:90%">Каталог и шаблоны</div></div><div class="need"><b>Говорить на одном языке</b><span>стадии, типы ассетов, статусы</span></div>
+    <div class="slot"><div class="tier first" style="width:81%">Проект из шаблона</div></div><div class="need"><b>Иметь, к чему прикрепить работу</b><span>проект, темы, треды, объекты, стадии</span></div>
+    <div class="slot"><div class="tier first" style="width:90%">Каталог и шаблоны</div></div><div class="need"><b>Говорить на одном языке</b><span>стадии, пайплайны, статусы, метки</span></div>
     <div class="slot"><div class="tier out" style="width:100%">Фундамент</div></div><div class="need"><b>Существовать</b><span>люди, роли, вход — в MOP уже есть</span></div>
   </div>
   <div class="row" style="gap:18px">
@@ -166,183 +164,41 @@ p { margin: 0; }
   <h2>2. Что в каждом слое</h2>
   <p class="note">Каждый слой опирается на предыдущий. Первая рабочая версия — слои 1–3: после них студии не нужен Kaiten для учёта работы. Окна по ролям (5) можно делать вместе с 3 и 4.</p>
   <div class="layers">
-    <div class="layer"><span class="num">1</span><b>Каталог и шаблоны</b><ul><li>стадии</li><li>типы ассетов с набором стадий</li><li>статусы с категорией</li><li>шаблоны проектов</li></ul></div>
-    <div class="layer"><span class="num">2</span><b>Проект из шаблона</b><ul><li>что взято из каталога</li><li>доска проекта</li><li>участники</li><li>локации и ассеты, стадии создаются сами</li><li>вставка из таблицы</li></ul></div>
-    <div class="layer mvp"><span class="num">3</span><b>Работа со стадиями</b><ul><li>таблица «ассет × стадия»</li><li>доска, панель</li><li>назначения, массовые действия</li><li>история с датами</li></ul><span class="tag warn">first working version</span></div>
+    <div class="layer"><span class="num">1</span><b>Каталог и шаблоны</b><ul><li>стадии</li><li>пайплайны с набором стадий</li><li>статусы с категорией</li><li>шаблоны проектов</li></ul></div>
+    <div class="layer"><span class="num">2</span><b>Проект из шаблона</b><ul><li>что взято из каталога</li><li>доска проекта</li><li>участники</li><li>темы и треды; объекты, стадии предлагает пайплайн</li><li>вставка из таблицы</li></ul></div>
+    <div class="layer mvp"><span class="num">3</span><b>Работа со стадиями</b><ul><li>таблица «объект × стадия», экран треда</li><li>доска, панель</li><li>назначения, массовые действия</li><li>история с датами</li></ul><span class="tag warn">first working version</span></div>
     <div class="layer"><span class="num">4</span><b>Решение ревью</b><ul><li>показ — в треде Discord</li><li>очередь проверяющего</li><li>принять / вернуть с причиной</li><li>приёмка клиентом</li></ul></div>
     <div class="layer"><span class="num">5</span><b>Окна по ролям</b><ul><li>домашний экран</li><li>короткое меню</li><li>права — в базе</li></ul></div>
-    <div class="layer"><span class="num">6</span><b>Связи и события</b><ul><li>Discord: тред, разбор показа</li><li>Drive: папка ассета</li><li>SVN: путь, коммиты</li><li>бот / LLM через свою учётку</li></ul></div>
+    <div class="layer"><span class="num">6</span><b>Связи и события</b><ul><li>Discord: тред, разбор показа</li><li>Drive: папка объекта</li><li>SVN: путь, коммиты</li><li>бот / LLM через свою учётку</li></ul></div>
   </div>
   <div class="neighbours">Потом соседние домены, они читают производственный: записи времени на стадии → оценки, срезы, прогноз → выводы → инвойсы и деньги.</div>
 </section>
 
 <section id="constructor" class="stack">
   <h2>3. Конструктор: от каталога студии до работы в проекте</h2>
-  <p class="note">Как в Kitsu: стадии и статусы живут в каталоге студии, проект выбирает из него нужное и может заменить набор стадий у типа ассета. Шаблон — снимок настроек проекта; правка шаблона не меняет уже созданные проекты. Так lod00 во всех проектах — одна стадия, и её можно сравнивать (вопрос 1).</p>
+  <p class="note">Как в Kitsu: стадии, пайплайны и статусы живут в каталоге студии, проект берёт стадии оттуда и своих копий не заводит (решено Founder 2026-12-05, бриф редакции 234). Так lod00 во всех проектах — одна стадия, и её часы сравниваются. Шаблон — снимок настроек проекта; правка шаблона не меняет уже созданные проекты. Именованные шаблоны и свой набор стадий у проекта — предложение, в брифе их нет.</p>
   <div class="flow">
     <div class="node"><span class="title">Studio catalog</span><span class="who">галочка «менять справочники»</span>
-      <ul><li>Stages: ref/blockout, lod00, set dressing, lods/cls, Destr, Dmg, Texture/Materials, HP, LP, Bake, Atlas, misc</li><li>Asset types: Midpoly asset, Unique asset, …</li><li>Statuses: New · In Progress · Review · Client Review · Done</li></ul></div>
+      <ul><li>Stages: ref/blockout, lod00, set dressing, lods/cls, Destr, Dmg, Texture/Materials, HP, LP, Bake, Atlas, misc</li><li>Pipelines: Midpoly asset, Unique asset</li><li>Statuses: New · In Progress · Review · Client Review · Done</li><li>Labels: Exterior, Interior</li></ul></div>
     <div class="arrow">→</div>
     <div class="node"><span class="title">Template</span><span class="who">снимок настроек, без людей, дат и работы</span>
       <ul><li>Midpoly environment</li><li>Unique hero assets</li></ul><span class="btn">Save project as template</span></div>
     <div class="arrow">→</div>
     <div class="node"><span class="title">Project setup</span><span class="who">PM проекта (вопрос 2)</span>
-      <ul><li>asset types and their stages</li><li>statuses and board columns</li><li>participants</li><li>links: Discord forum, Drive root, SVN root</li></ul></div>
+      <ul><li>board: columns and the statuses in them</li><li>lanes</li><li>participants</li><li>links: Discord forum, Drive root, SVN root</li></ul></div>
     <div class="arrow">→</div>
     <div class="node"><span class="title">Project work</span><span class="who">лиды, художники, PM</span>
-      <ul><li>Location: Harbor, Industrial zone (вопрос 3)</li><li>Asset: Tower A</li><li>Stages created by its type: ref/blockout, lod00, set dressing, lods/cls</li></ul></div>
+      <ul><li>Lane: Downtown</li><li>Thread: Bank — one per building</li><li>Object: Vault, label Interior</li><li>Stages offered by its pipeline: ref/blockout, lod00, set dressing, lods/cls</li></ul></div>
   </div>
   <div class="two">
     <div class="fixed"><span class="cap" style="color:var(--danger-ink)">Не настраивается</span><span>4 категории статусов (очередь, работа, ревью, готово) и действия между ними · причины возврата · два уровня дерева · свои поля карточки · правила автоматизации</span></div>
-    <div class="links"><span class="cap" style="color:var(--warn-ink)">Связи ассета — ссылки и события, не файлы</span><span>Thread in Discord · Drive folder · SVN path по шаблону пути проекта · входящие события пишутся в историю ассета</span></div>
+    <div class="links"><span class="cap" style="color:var(--warn-ink)">Связи — ссылки и события, не файлы</span><span>Тред Discord — общий у всех карточек треда · папка Drive и путь SVN объекта по шаблону пути проекта (предложение) · входящие события пишутся в историю карточки</span></div>
   </div>
 </section>
 
-<section id="roles" class="stack">
-  <h2>4. Меню по ролям</h2>
-  <p class="note">Как в Kitsu: у каждой роли свой домашний экран (подсвечен) и только свои окна. Это удобство, а не защита: что человек видит и меняет, решает база. У человека с двумя ролями меню — объединение. Домашние экраны — вопрос 4.</p>
-  <div class="roles">
-    <div class="role">
-      <div class="head"><b>Artist</b><span class="cap">Discord first</span></div>
-      <div class="menu"><span class="cap">Work</span><span class="item home">Board · Mine</span><span class="item dim">Card panel (read)</span></div>
-      <div class="foot">В Discord: мои карточки, время, показ, «на ревью»</div>
-    </div>
-    <div class="role">
-      <div class="head"><b>Cell Lead</b><span class="cap">Discord + web</span></div>
-      <div class="menu"><span class="cap">Work</span><span class="item home">Review queue</span><span class="item">Table · my cell</span><span class="item">Board</span></div>
-      <div class="foot">Назначения в ячейке, принять / вернуть, On hold, архив</div>
-    </div>
-    <div class="role">
-      <div class="head"><b>Team Lead</b><span class="cap">web</span></div>
-      <div class="menu"><span class="cap">Work</span><span class="item home">Table · all cells</span><span class="item">Board</span><span class="cap">Setup</span><span class="item dim">Catalog · Templates</span></div>
-      <div class="foot">Распределение по ячейкам; каталог — если включена галочка</div>
-    </div>
-    <div class="role">
-      <div class="head"><b>PM</b><span class="cap">web + Discord</span></div>
-      <div class="menu"><span class="cap">Work</span><span class="item home">Table · my projects</span><span class="item">Board</span><span class="item">Waiting for client</span><span class="cap">Setup</span><span class="item">Project setup</span><span class="item">Participants</span></div>
-      <div class="foot">Проект из шаблона, участники, вставка из таблицы, приёмка клиентом</div>
-    </div>
-    <div class="role">
-      <div class="head"><b>Founder</b><span class="cap">web</span></div>
-      <div class="menu"><span class="cap">Work</span><span class="item home">Projects</span><span class="item">Table</span><span class="item">Board</span><span class="cap">Setup</span><span class="item">Catalog</span><span class="item">Templates</span><span class="item">Permissions</span></div>
-      <div class="foot">Всё</div>
-    </div>
-  </div>
-</section>
-
-<section id="setup" class="stack">
-  <h2>5. Настройка проекта (конструктор)</h2>
-  <p class="note">Одно окно вместо двух мест, где в Kitsu путаются: справа весь каталог студии с отметками, слева — что взято в проект. Новую стадию можно завести прямо отсюда: она попадает в каталог и сразу в проект. Образец Kitsu — настройки производства плюс шаблоны.</p>
-  <div class="wire">
-    <div class="shell">
-      <nav class="side">
-        <div class="logo">MOP</div>
-        <div class="grp"><span class="cap">Work</span><span class="item">Table · my projects</span><span class="item">Board</span><span class="item">Waiting for client</span></div>
-        <div class="grp"><span class="cap">Setup</span><span class="item on">Project setup</span><span class="item">Participants</span></div>
-        <div class="who">Petra Novak · PM</div>
-      </nav>
-      <div class="main">
-        <div class="headline">
-          <div class="stack" style="gap:2px"><span class="crumbs">North Docks / Setup</span><h1>Project setup</h1><span class="cap" style="text-transform:none;letter-spacing:0">Created from template: Midpoly environment</span></div>
-          <div class="row"><span class="btn">Save as template…</span><span class="btn primary">Save</span></div>
-        </div>
-        <div class="tabs"><span class="on">Asset types &amp; stages</span><span>Statuses &amp; board</span><span>Participants</span><span>Links</span></div>
-        <div class="two">
-          <div class="stack">
-            <table class="table">
-              <thead><tr><th>Asset type</th><th>Stages in this project, in order</th></tr></thead>
-              <tbody>
-                <tr><td><b>Midpoly asset</b><div class="cap" style="text-transform:none;letter-spacing:0">studio set</div></td><td><span class="chip on">ref/blockout</span> <span class="chip on">lod00</span> <span class="chip on">set dressing</span> <span class="chip on">lods/cls</span> <span class="chip on">Destr</span> <span class="chip on">misc</span> <span class="chip off">Dmg</span> <span class="chip off">Atlas</span></td></tr>
-                <tr><td><b>Unique asset</b><div class="cap" style="text-transform:none;letter-spacing:0">changed in this project</div></td><td><span class="chip on">lod00</span> <span class="chip on">Texture/Materials</span> <span class="chip on">lods/cls</span> <span class="chip on">Decals</span> <span class="chip off">HP</span> <span class="chip off">Bake</span> <span class="chip off">Destr</span></td></tr>
-                <tr><td><b>Vegetation</b><div class="cap" style="text-transform:none;letter-spacing:0">added from catalog</div></td><td><span class="chip on">lod00</span> <span class="chip on">lods/cls</span> <span class="chip on">misc</span></td></tr>
-              </tbody>
-            </table>
-            <span class="cap" style="text-transform:none;letter-spacing:0">Solid — stage is on; dashed — available, off. Drag to reorder. New assets get the stages that are on.</span>
-          </div>
-          <div class="box">
-            <span class="cap">Studio catalog</span>
-            <span><span class="check on"></span>Midpoly asset</span>
-            <span><span class="check on"></span>Unique asset</span>
-            <span><span class="check on"></span>Vegetation</span>
-            <span><span class="check"></span>Modular kit</span>
-            <span><span class="check"></span>Terrain</span>
-            <span class="cap" style="margin-top:6px">Stages</span>
-            <span class="row"><span class="chip">Decals</span><span class="chip">Atlas</span><span class="chip">HP</span><span class="chip">LP</span><span class="chip">Bake</span></span>
-            <span class="btn" style="align-self:flex-start">New stage in catalog…</span>
-            <span class="cap" style="text-transform:none;letter-spacing:0">Needs the “change dictionaries” permission (question 2).</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="lead" class="stack">
-  <h2>6. Домашний экран Cell Lead</h2>
-  <p class="note">Образец Kitsu — у супервайзера главная таблица сразу отфильтрована по его отделу, а рядом «мои проверки». Здесь — очередь ревью сверху и таблица своей ячейки, сгруппированная по локациям. Справа — панель ассета: сводка стадий, связи с Discord, Drive и SVN, решение по стадии в ревью. Картинок в MOP нет: показ открывается ссылкой в тред.</p>
-  <div class="wire">
-    <div class="shell">
-      <nav class="side">
-        <div class="logo">MOP</div>
-        <div class="grp"><span class="cap">Work</span><span class="item on">Review queue</span><span class="item">Table · my cell</span><span class="item">Board</span></div>
-        <div class="who">Jonas Hale · Cell Lead · Cell A</div>
-      </nav>
-      <div class="main with-drawer">
-        <div class="content">
-          <div class="headline">
-            <div class="stack" style="gap:2px"><span class="crumbs">Work / Cell A</span><h1>My cell</h1></div>
-            <div class="filters"><div class="filter"><span class="cap">Project</span><span class="field">Harbor District</span></div><div class="filter"><span class="cap">Group by</span><span class="field">Location</span></div></div>
-          </div>
-          <div class="queue">
-            <span class="cap" style="color:var(--accent)">Waiting for your review · 2</span>
-            <table class="table">
-              <tbody>
-                <tr class="sel"><td>Tower A · lod00</td><td>Mira Castell</td><td>shown Dec 4, 16:20 · 27h logged</td><td><a href="#lead">show in thread ↗</a></td></tr>
-                <tr><td>Tower B · ref/blockout</td><td>Sven Arkady</td><td>shown Dec 4, 11:05 · 9h logged</td><td><a href="#lead">show in thread ↗</a></td></tr>
-              </tbody>
-            </table>
-          </div>
-          <table class="table">
-            <thead><tr><th>Asset</th><th>Type</th><th>ref/blockout</th><th>lod00</th><th>set dressing</th><th>lods/cls</th></tr></thead>
-            <tbody>
-              <tr class="group-row"><td colspan="6">Harbor · 2 assets</td></tr>
-              <tr class="sel"><td><span class="check on"></span>Tower A</td><td>Midpoly</td><td><div class="cell-st">Done<span class="who">Dana Whitlow</span></div></td><td><div class="cell-st">Review<span class="who">Mira Castell</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td></tr>
-              <tr><td><span class="check"></span>Tower B</td><td>Midpoly</td><td><div class="cell-st">Review<span class="who">Sven Arkady</span></div></td><td><div class="cell-st">New<span class="who">—</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td></tr>
-              <tr class="group-row"><td colspan="6">Industrial zone · 1 asset</td></tr>
-              <tr><td><span class="check"></span>Crane rail</td><td>Midpoly</td><td><div class="cell-st">Done<span class="who">Dana Whitlow</span></div></td><td><div class="cell-st">In Progress<span class="who">Dana Whitlow</span></div></td><td>—</td><td><div class="cell-st">New<span class="who">—</span></div></td></tr>
-            </tbody>
-            <tfoot><tr><td colspan="6">3 assets · 10 stages · selected 1 · Assign… · Label… · On hold…</td></tr></tfoot>
-          </table>
-        </div>
-        <aside class="drawer">
-          <div class="row" style="justify-content:space-between"><span class="crumbs">Harbor District / Harbor</span><span>✕</span></div>
-          <h3 style="font-size:16px">Tower A</h3>
-          <div class="row"><span class="tag">Midpoly asset</span><span class="tag accent">New</span><span class="cap">follows the slowest stage</span></div>
-          <table class="table">
-            <thead><tr><th>Stage</th><th>Status</th><th>Assignee</th></tr></thead>
-            <tbody>
-              <tr><td>ref/blockout</td><td>Done</td><td>Dana Whitlow</td></tr>
-              <tr class="sel"><td>lod00</td><td>Review</td><td>Mira Castell</td></tr>
-              <tr><td>set dressing</td><td>New</td><td>—</td></tr>
-              <tr><td>lods/cls</td><td>New</td><td>—</td></tr>
-            </tbody>
-          </table>
-          <dl>
-            <dt>Discord</dt><dd><a href="#lead">thread ↗</a></dd>
-            <dt>Drive</dt><dd><a href="#lead">Harbor/Tower_A ↗</a></dd>
-            <dt>SVN</dt><dd>/harbor/env/Tower_A</dd>
-          </dl>
-          <div class="box">
-            <span class="cap">lod00 · waiting for you</span>
-            <div class="row"><span class="btn primary">Accept</span><span class="btn">Return…</span></div>
-            <span class="cap" style="text-transform:none;letter-spacing:0">Return asks for a reason: missed check · task setup · development, and a remark. The bot posts it to the thread.</span>
-          </div>
-          <span class="cap">History</span>
-          <span class="note" style="font-size:12px">Dec 4 · lod00 sent to review · Mira Castell · Discord<br>Dec 3 · SVN r1842 · “Tower A lod00 roof fix” · Mira Castell<br>Dec 1 · ref/blockout → Done</span>
-        </aside>
-      </div>
-    </div>
-  </div>
+<section id="screens" class="stack">
+  <h2>4. Экраны по ярусам</h2>
+  <p class="note">Экраны, согласованные с брифом редакции 235 (тред на здание, посильный объект, метки Exterior и Interior), — в <a href="Screens.html">Screens.html</a>: каталог студии, настройка доски проекта, таблица проекта с тредами, тред Bank, новый объект в треде, очередь ревью, «ждёт клиента», меню ролей, панель объекта и тред в Discord. Прежние каркасы этого раздела (настройка проекта с типами ассетов, домашний экран лида с локациями) брифу 234–235 не соответствовали и убраны.</p>
 </section>
 
 </div>
