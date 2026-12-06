@@ -166,7 +166,12 @@ p { margin: 0; }
   <h1>Экраны производственного домена</h1>
   <p class="note">Продолжение схемы <code>Map.html</code>. Экраны разложены по ярусам пирамиды, снизу вверх; это группировка экранов, а не решение о порядке сборки: какой порядок ведёт работу — пирамида или «Порядок сборки» брифа, — не решено. Экраны следуют брифу редакции 235: здание — один тред, части здания — объекты со стадиями, метки Exterior и Interior, объект посильный, стадии — один справочник на студию. Тексты интерфейса — по-английски, пояснения — по-русски. Слова на экранах те же, что в нынешнем вебе: Lane — тема, Responsible — ответственный.</p>
   <p class="note"><b>Главный новый экран — тред Bank (экран 4).</b> Рамкой с пунктиром <span class="tag q">question</span> отмечены открытые вопросы брифа, рамкой <span class="tag prop">proposal</span> — то, чего в брифе нет. Часы на экранах — только записанные. Оценок, прогноза и денег здесь нет: это соседние домены.</p>
-  <p class="note"><b>Размер объекта.</b> Правило нарезки и лимитов Founder сохранил 5 декабря: большие часы на одну карточку — антипаттерн. На экранах это предупреждение, а не запрет. Пороги — 120 часов работы на объект и 80 на стадию. Это предложение координатора, в бриф они не записаны, поэтому помечены <span class="tag prop">proposal</span>.</p>
+  <p class="note"><b>Размер объекта.</b> Founder 5 декабря сохранил правило нарезки и лимитов: большие часы на одну карточку — антипаттерн. Как правило работает, не решено. На экранах показано предложение координатора, в бриф оно не записано и помечено <span class="tag prop">proposal</span>:</p>
+  <ul class="note" style="margin:0;padding-left:20px">
+    <li>предупреждение, а не запрет;</li>
+    <li>порог 120 часов работы на объект и 80 на стадию;</li>
+    <li>проверять и первую оценку, и записанные часы.</li>
+  </ul>
   <div class="pyr">
     <div class="slot"><div class="tier out" style="width:40%">Соседние домены</div></div><div class="links"><span>время, прогноз, выводы, деньги — не здесь</span></div>
     <div class="slot"><div class="tier next" style="width:48%">6 · Связи и события</div></div><div class="links"><a href="#s-links">9. Панель объекта и тред в Discord</a></div>
@@ -416,7 +421,7 @@ p { margin: 0; }
           <span class="st-new"><span class="check"></span>Dmg · Atlas <span class="cap plain">optional</span></span>
         </div>
         <div class="row"><div class="filter"><span class="cap">Cell</span><span class="field">Cell B</span></div><div class="filter"><span class="cap">Responsible</span><span class="field">Not assigned</span></div></div>
-        <div class="callout"><span class="cap" style="color:var(--warn-ink)">Size</span><span>One person, days — at most 2–3 weeks of work: up to 120h for the object, 80h for a stage <span class="tag prop">proposal</span>. Bigger? Split it by structure, for example Floor 2 west and Floor 2 east. The first estimate will be checked against this too.</span></div>
+        <div class="callout"><span class="cap" style="color:var(--warn-ink)">Size</span><span>One person, days — at most 2–3 weeks. Bigger? Split it by structure, for example Floor 2 west and Floor 2 east.</span><span class="cap plain"><span class="tag prop">proposal</span> a warning at 120h for the object and 80h for a stage, on the first estimate and on logged hours</span></div>
         <div class="row" style="justify-content:flex-end"><span class="btn">Cancel</span><span class="btn">Save and add another</span><span class="btn primary">Create</span></div>
       </aside>
     </div>
@@ -469,7 +474,7 @@ p { margin: 0; }
           <span class="cap">Selected: <span id="client-selected"></span></span>
           <div class="filter"><span class="cap">Link to the client's message</span><span class="field">https://discord.com/channels/…/…</span></div>
           <div class="row"><span class="btn primary">Mark accepted by client</span><span class="btn">Return from client…</span></div>
-          <span class="cap plain">The bot puts the acceptance tag on the card's thread. Return asks for a reason and the client's remark.</span>
+          <span class="cap plain">For a one-card thread the bot puts the acceptance tag on the thread. Return asks for a reason and the client's remark.</span>
         </div>
         <div class="open-q">
           <span class="cap">Open question · brief</span>
@@ -673,11 +678,12 @@ const BANK = DATA.find((t) => t.thread === 'Bank');
   const big = BANK.cards.find(over);
   const bigStage = stagesOf(big).find(([, st]) => (st.logged || 0) > STAGE_LIMIT);
   document.getElementById('size-callout').innerHTML =
-    `<span class="cap" style="color:var(--warn-ink)">Size warning · not a ban</span>` +
+    `<span class="cap" style="color:var(--warn-ink)">Size warning · example</span>` +
     `<span><b>${esc(big.name)}</b>: ${h(big.logged)} logged, more than ${OBJECT_LIMIT}h for an object` +
     (bigStage ? `; its ${esc(bigStage[0])} alone has ${h(bigStage[1].logged)}, more than ${STAGE_LIMIT}h for a stage` : '') +
     `. ${doneOf(big)} of ${stagesOf(big).length} stages done. Split it by structure, for example Floor 1 west and Floor 1 east.</span>` +
-    `<span class="row" style="gap:4px"><span class="tag prop">proposal: ${OBJECT_LIMIT}h / ${STAGE_LIMIT}h</span><span class="tag q">who sees it, what to do with giants already in work</span></span>`;
+    `<span><span class="tag prop">proposal</span> <span class="cap plain">a warning, not a ban; ${OBJECT_LIMIT}h for an object, ${STAGE_LIMIT}h for a stage</span></span>` +
+    `<span><span class="tag q">question</span> <span class="cap plain">who sees it; what to do with giants already in work</span></span>`;
   document.getElementById('faded-sum').textContent = `${s.cards} cards · ${s.done} of ${s.stages} stages done · ${h(s.logged)} logged`;
   document.getElementById('bank-cards-q').textContent = s.cards;
 })();
@@ -709,10 +715,10 @@ const where = (x) => x.t.cards.length > 1 ? `${x.t.thread} / ${x.c.name}` : x.c.
   document.querySelectorAll('[data-count="review"]').forEach((e) => { e.textContent = reviewQ.length; });
 })();
 (function clientScreen() {
-  const rows = clientQ.map((x, i) => `<tr class="${i === 0 ? 'sel' : ''}"><td><span class="check ${i === 0 ? 'on' : ''}"></span></td><td>${esc(x.t.project)}</td><td><b>${esc(where(x))}</b></td><td>${esc(x.stage)}</td><td>${esc(x.s.who)}</td><td>${esc(x.s.by)}, ${esc(x.s.accepted)}</td></tr>`).join('');
+  const pick = clientQ.find((x) => x.t.cards.length === 1);
+  const rows = clientQ.map((x) => `<tr class="${x === pick ? 'sel' : ''}"><td><span class="check ${x === pick ? 'on' : ''}"></span></td><td>${esc(x.t.project)}</td><td><b>${esc(where(x))}</b></td><td>${esc(x.stage)}</td><td>${esc(x.s.who)}</td><td>${esc(x.s.by)}, ${esc(x.s.accepted)}</td></tr>`).join('');
   document.getElementById('client-table').innerHTML = `<thead><tr><th></th><th>Project</th><th>Card</th><th>Stage</th><th>Responsible</th><th>Accepted by reviewer</th></tr></thead><tbody>${rows}</tbody>`;
-  const first = clientQ[0];
-  document.getElementById('client-selected').textContent = `1 · ${where(first)} · ${first.stage}`;
+  document.getElementById('client-selected').textContent = `1 · ${where(pick)} · ${pick.stage}`;
   document.querySelectorAll('[data-count="client"]').forEach((e) => { e.textContent = clientQ.length; });
 })();
 
