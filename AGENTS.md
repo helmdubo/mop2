@@ -135,7 +135,8 @@ docs/decisions/step2-cards.md  решения части B шага 2: карт�
 docs/decisions/step2-time.md   решения части C шага 2: записи времени, постоянные карточки, табель
 docs/acceptance/      сценарии приёмки для Founder
 docs/mockups/         макеты экранов, которые Founder принял (`step2/` — доска, панель карточки, «Время»);
-                      `kitsu-map/` — схема производственного домена по образцу Kitsu, предложение, не принято
+                      `kitsu-map/` — производственный домен по образцу Kitsu: схема (`Map.html`) и экраны
+                      по брифу 235 (`Screens.html`); предложение, не принято
 docs/kitsu-screen-map.md  производственный домен по образцу Kitsu: что строить первым, конструктор, окна по ролям; предложение, не принято
 docs/setup/           пошаговые инструкции для Founder: что настроить в Google, Supabase, Cloudflare
 supabase/migrations/  схема и права

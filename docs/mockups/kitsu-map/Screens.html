@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="ru" data-theme="phosphor">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOP - экраны производственного домена (предложение)</title>
+<style>
+/* Цвета - набор phosphor из web/src/styles.css. Внешних файлов нет. */
+:root {
+  --bg: #171c19; --surface: #1d2420; --sidebar: #121613; --ink: #b7c9b9; --muted: #8a9e8e;
+  --line: #2c372f; --accent: #8fcc9e; --on-accent: #121613; --selected: #232d26;
+  --ok-bg: #22362a; --ok-ink: #9ad3a8; --warn-bg: #3a3118; --warn-ink: #dcbb6a;
+  --neutral-bg: #252c27; --neutral-ink: #8a9e8e; --danger-bg: #3b2320; --danger-ink: #e39a8b;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-mono); font-size: 13px; line-height: 1.5; }
+a { color: var(--accent); }
+code { font-family: inherit; color: var(--accent); }
+.banner { padding: 4px 16px; background: var(--warn-bg); color: var(--warn-ink); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.page { max-width: 1280px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 36px; }
+h1 { margin: 0; font-size: 20px; font-weight: 600; }
+h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--accent); }
+h3 { margin: 0; font-size: 13px; font-weight: 600; }
+p { margin: 0; }
+.cap { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.plain { text-transform: none; letter-spacing: 0; }
+.note { color: var(--muted); max-width: 940px; }
+.note b { color: var(--ink); font-weight: 600; }
+.stack { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tag { display: inline-block; padding: 0 6px; border-radius: 2px; font-size: 11px; white-space: nowrap; background: var(--neutral-bg); color: var(--neutral-ink); }
+.tag.ok { background: var(--ok-bg); color: var(--ok-ink); }
+.tag.warn { background: var(--warn-bg); color: var(--warn-ink); letter-spacing: 0.06em; text-transform: uppercase; }
+.tag.accent { background: var(--selected); color: var(--accent); border: 1px solid var(--accent); }
+.tag.q { background: transparent; color: var(--warn-ink); border: 1px dashed var(--warn-ink); }
+.tag.prop { background: transparent; color: var(--muted); border: 1px dashed var(--muted); }
+.sec-head { display: flex; flex-direction: column; gap: 4px; }
+.tier-tag { align-self: flex-start; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 1px 8px; border-radius: 2px; background: var(--selected); color: var(--accent); border: 1px solid var(--accent); }
+.tier-tag.first { background: var(--accent); color: var(--on-accent); }
+
+/* Оглавление-пирамида */
+.pyr { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); row-gap: 4px; column-gap: 20px; align-items: center; }
+.pyr .slot { display: flex; justify-content: center; }
+.tier { height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 2px; font-weight: 600; font-size: 12px; }
+.tier.first { background: var(--accent); color: var(--on-accent); }
+.tier.next { background: var(--selected); color: var(--accent); border: 1px solid var(--accent); }
+.tier.out { background: var(--neutral-bg); color: var(--neutral-ink); border: 1px dashed var(--line); }
+.pyr .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.pyr .links span { color: var(--muted); }
+
+/* Каркас экрана */
+.wire { border: 1px solid var(--line); border-radius: 2px; overflow: hidden; background: var(--bg); }
+.shell { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 380px; }
+.side { background: var(--sidebar); border-right: 1px solid var(--line); padding: 12px 0; display: flex; flex-direction: column; gap: 12px; }
+.side .logo { padding: 0 14px; font-weight: 600; font-size: 15px; color: var(--accent); }
+.side .grp { display: flex; flex-direction: column; }
+.side .grp .cap { padding: 0 14px 3px; }
+.side .item { padding: 3px 14px; display: flex; justify-content: space-between; gap: 6px; }
+.side .item.on { color: var(--accent); background: var(--selected); border-left: 2px solid var(--accent); padding-left: 12px; }
+.side .item .n { color: var(--muted); }
+.side .who { margin-top: auto; padding: 8px 14px 0; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); display: flex; flex-direction: column; }
+.side .who b { color: var(--ink); font-weight: 400; font-size: 12px; }
+.main { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.main.with-drawer { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0; padding: 0; }
+.main.with-drawer > .content { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.faded { opacity: 1; color: var(--muted); }
+.headline { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.crumbs { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.btn { display: inline-block; height: 26px; line-height: 24px; padding: 0 10px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); font-size: 12px; white-space: nowrap; color: var(--ink); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tabs span { padding: 6px 12px; color: var(--muted); }
+.tabs span.on { color: var(--accent); border-bottom: 2px solid var(--accent); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.filter { display: flex; flex-direction: column; gap: 2px; }
+.field { height: 26px; line-height: 24px; min-width: 104px; padding: 0 8px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field.area { height: auto; min-height: 54px; line-height: 1.45; padding: 4px 8px; white-space: normal; }
+.table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.table th { text-align: left; font-weight: 400; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+.table th.stage { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.table td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table td.num, .table th.num { text-align: right; white-space: nowrap; }
+.table tfoot td { background: var(--surface); font-weight: 600; }
+.table tr.sel td { background: var(--selected); }
+.table tr.lane-row td { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 600; padding-top: 12px; }
+.table tr.thread-row td { background: var(--surface); }
+.table tr.thread-row td:first-child { font-weight: 600; }
+.table tr.child td:first-child { padding-left: 26px; }
+.cardname { display: flex; flex-direction: column; }
+.cardname b { font-weight: 600; }
+.cardname .sub { font-size: 11px; color: var(--muted); }
+.cell-st { display: flex; flex-direction: column; line-height: 1.35; }
+.cell-st .who { color: var(--muted); font-size: 11px; }
+.st-new { color: var(--muted); }
+.st-work { color: var(--ink); }
+.st-review { color: var(--accent); }
+.st-done { color: var(--ok-ink); }
+.none { color: var(--line); }
+.sum-cell { color: var(--muted); }
+.check { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--muted); border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.check.on { background: var(--accent); border-color: var(--accent); }
+.radio { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--muted); border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.radio.on { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 6px var(--accent); }
+.chip { display: inline-block; padding: 1px 7px; border: 1px solid var(--line); border-radius: 2px; font-size: 12px; background: var(--surface); margin: 1px 0; }
+.chip.on { border-color: var(--accent); color: var(--accent); background: var(--selected); }
+.chip.off { color: var(--muted); border-style: dashed; }
+.drawer { border-left: 1px solid var(--line); background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.drawer dl, .facts { display: grid; grid-template-columns: 92px 1fr; gap: 2px 10px; margin: 0; font-size: 12px; }
+.drawer dt, .facts dt { color: var(--muted); }
+.drawer dd, .facts dd { margin: 0; }
+.box { border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
+.open-q { border: 1px dashed var(--warn-ink); border-radius: 2px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.open-q > .cap { color: var(--warn-ink); }
+.callout { border: 1px solid var(--line); border-left: 3px solid var(--warn-ink); border-radius: 2px; padding: 8px 10px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; }
+.stat { border: 1px solid var(--line); border-radius: 2px; background: var(--surface); padding: 6px 12px; display: flex; flex-direction: column; min-width: 112px; }
+.stat b { font-size: 18px; font-weight: 600; line-height: 1.2; }
+.stat.accent b { color: var(--accent); }
+.stat.warn b { color: var(--warn-ink); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.board-prev { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.board-prev .col { border: 1px solid var(--line); border-radius: 2px; background: var(--surface); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 64px; }
+.board-prev .col b { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.reason { display: flex; flex-direction: column; padding: 4px 0; }
+.reason .hint { font-size: 11px; color: var(--muted); padding-left: 17px; }
+
+/* Меню по ролям */
+.roles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.role { border: 1px solid var(--line); border-radius: 2px; background: var(--sidebar); display: flex; flex-direction: column; }
+.role .head { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.role .head b { color: var(--accent); }
+.role .menu { padding: 8px 0; display: flex; flex-direction: column; }
+.role .menu .cap { padding: 6px 12px 2px; }
+.role .menu .item { padding: 2px 12px; }
+.role .menu .item.home { color: var(--accent); background: var(--selected); border-left: 2px solid var(--accent); padding-left: 10px; }
+.role .menu .item.dim { color: var(--muted); }
+.role .foot { margin-top: auto; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+
+/* Тред Discord, схема */
+.disc { border: 1px solid var(--line); border-radius: 2px; background: var(--sidebar); display: flex; flex-direction: column; }
+.disc .dhead { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+.disc .msgs { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.msg { display: flex; flex-direction: column; gap: 2px; }
+.msg .from { font-size: 12px; font-weight: 600; }
+.msg .from .t { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 6px; }
+.msg.bot .from { color: var(--accent); }
+.msg .body { font-size: 12px; }
+.msg .cmd { color: var(--accent); }
+.msg.only .body { border-left: 2px solid var(--line); padding-left: 8px; }
+
+@media (max-width: 1000px) {
+  .roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shell, .main.with-drawer, .two, .three { grid-template-columns: 1fr; }
+  .pyr { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="banner">Proposal - not accepted · made-up data · по брифу редакции 235</div>
+<div class="page">
+
+<header class="stack">
+  <h1>Экраны производственного домена</h1>
+  <p class="note">Продолжение схемы <code>Map.html</code>. Экраны разложены по ярусам пирамиды, снизу вверх; это группировка экранов, а не решение о порядке сборки: какой порядок ведёт работу — пирамида или «Порядок сборки» брифа, — не решено. Экраны следуют брифу редакции 235: здание — один тред, части здания — объекты со стадиями, метки Exterior и Interior, объект посильный, стадии — один справочник на студию. Тексты интерфейса — по-английски, пояснения — по-русски. Слова на экранах те же, что в нынешнем вебе: Lane — тема, Responsible — ответственный.</p>
+  <p class="note"><b>Главный новый экран — тред Bank (экран 4).</b> Рамкой с пунктиром <span class="tag q">question</span> отмечены открытые вопросы брифа, рамкой <span class="tag prop">proposal</span> — то, чего в брифе нет. Часы на экранах — только записанные. Оценок, прогноза и денег здесь нет: это соседние домены.</p>
+  <p class="note"><b>Размер объекта.</b> Founder 5 декабря сохранил правило нарезки и лимитов: большие часы на одну карточку — антипаттерн. Как правило работает, не решено. На экранах показано предложение координатора, в бриф оно не записано и помечено <span class="tag prop">proposal</span>:</p>
+  <ul class="note" style="margin:0;padding-left:20px">
+    <li>предупреждение, а не запрет;</li>
+    <li>порог 120 часов работы на объект и 80 на стадию;</li>
+    <li>проверять и первую оценку, и записанные часы.</li>
+  </ul>
+  <div class="pyr">
+    <div class="slot"><div class="tier out" style="width:40%">Соседние домены</div></div><div class="links"><span>время, прогноз, выводы, деньги — не здесь</span></div>
+    <div class="slot"><div class="tier next" style="width:48%">6 · Связи и события</div></div><div class="links"><a href="#s-links">9. Панель объекта и тред в Discord</a></div>
+    <div class="slot"><div class="tier next" style="width:56%">5 · Окна по ролям</div></div><div class="links"><a href="#s-roles">8. Меню и домашний экран ролей</a></div>
+    <div class="slot"><div class="tier next" style="width:64%">4 · Решение ревью</div></div><div class="links"><a href="#s-review">6. Очередь ревью</a><a href="#s-client">7. Ждёт клиента</a></div>
+    <div class="slot"><div class="tier first" style="width:72%">3 · Работа со стадиями</div></div><div class="links"><a href="#s-table">3. Таблица проекта</a><a href="#s-thread">4. Тред Bank</a><a href="#s-new">5. Новый объект в треде</a></div>
+    <div class="slot"><div class="tier first" style="width:80%">2 · Проект из шаблона</div></div><div class="links"><a href="#s-setup">2. Настройка проекта: доска</a></div>
+    <div class="slot"><div class="tier first" style="width:88%">1 · Каталог и шаблоны</div></div><div class="links"><a href="#s-catalog">1. Каталог студии</a></div>
+    <div class="slot"><div class="tier out" style="width:96%">Фундамент</div></div><div class="links"><span>люди, роли, вход — в MOP уже есть</span></div>
+  </div>
+</header>
+
+<!-- 1. Каталог студии -->
+<section id="s-catalog" class="stack">
+  <div class="sec-head"><span class="tier-tag first">Ярус 1 · Каталог и шаблоны</span><h2>1. Каталог студии</h2></div>
+  <p class="note">Один справочник на всю студию, как каталог в Kitsu: стадии, пайплайны, статусы, метки. Проект берёт стадии отсюда и своих копий не заводит, поэтому lod00 везде одна и её часы сравниваются между проектами. Сейчас это четыре отдельных справочника в меню Dictionaries; здесь они собраны в одно окно. Меняет тот, у кого включена галочка «менять справочники» (на старте — Founder, PM и Team Lead).</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item">Table</span><span class="item">Board</span><span class="item">Waiting for client <span class="n" data-count="client"></span></span></div>
+      <div class="grp"><span class="cap">Setup</span><span class="item">Project setup</span><span class="item on">Studio catalog</span></div>
+      <div class="who"><b>Petra Novak</b>PM</div>
+    </nav>
+    <div class="main">
+      <div class="headline">
+        <div class="stack" style="gap:2px"><span class="crumbs">Setup / Studio</span><h1>Studio catalog</h1></div>
+        <span class="btn primary">New stage</span>
+      </div>
+      <div class="tabs"><span class="on">Overview</span><span>Stages</span><span>Pipelines</span><span>Statuses</span><span>Labels</span><span>Templates</span></div>
+      <div class="two">
+        <div class="stack">
+          <span class="cap">Pipelines · stages in order</span>
+          <table class="table">
+            <thead><tr><th>Pipeline</th><th>Stages</th></tr></thead>
+            <tbody>
+              <tr><td><b>Midpoly asset</b><div class="cap plain">levels and architecture</div></td><td><span class="chip on">ref/blockout</span> <span class="chip on">lod00</span> <span class="chip on">set dressing</span> <span class="chip on">lods/cls</span> <span class="chip on">Destr</span> <span class="chip on">misc</span> <span class="chip off">Dmg</span> <span class="chip off">Atlas</span></td></tr>
+              <tr><td><b>Unique asset</b><div class="cap plain">unique objects, vehicles, baked</div></td><td><span class="chip on">lod00</span> <span class="chip on">Texture/Materials</span> <span class="chip on">lods/cls</span> <span class="chip on">Destr</span> <span class="chip on">Dmg</span> <span class="chip on">misc</span> <span class="chip off">ref/blockout</span> <span class="chip off">HP</span> <span class="chip off">LP</span> <span class="chip off">Bake</span></td></tr>
+            </tbody>
+          </table>
+          <span class="cap plain">Solid — default stage, checked when an object is created. Dashed — optional, offered unchecked.</span>
+          <span class="cap" style="margin-top:6px">Statuses · by category</span>
+          <table class="table">
+            <thead><tr><th>Category</th><th>Statuses, in order</th></tr></thead>
+            <tbody>
+              <tr><td>Queue</td><td><span class="st-new">New</span></td></tr>
+              <tr><td>Work</td><td><span class="st-work">In Progress</span></td></tr>
+              <tr><td>Review</td><td><span class="st-review">Review</span> · <span class="st-review">Client Review</span></td></tr>
+              <tr><td>Done</td><td><span class="st-done">Done</span></td></tr>
+            </tbody>
+          </table>
+          <span class="cap plain">The four categories and the actions between them are fixed. Names, order and own statuses inside a category are set here.</span>
+        </div>
+        <div class="stack">
+          <div class="box">
+            <span class="cap">Stages · one list for the studio</span>
+            <table class="table">
+              <thead><tr><th>Stage</th><th>In pipelines</th></tr></thead>
+              <tbody>
+                <tr><td>ref/blockout</td><td>Midpoly · Unique (opt.)</td></tr>
+                <tr><td>lod00</td><td>Midpoly · Unique</td></tr>
+                <tr><td>set dressing</td><td>Midpoly</td></tr>
+                <tr><td>lods/cls</td><td>Midpoly · Unique</td></tr>
+                <tr><td>Texture/Materials</td><td>Unique</td></tr>
+                <tr><td>Destr · Dmg · misc</td><td>Midpoly · Unique</td></tr>
+                <tr><td>HP · LP · Bake · Atlas</td><td>optional</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="box">
+            <span class="cap">Labels</span>
+            <div class="row"><span class="chip on">Exterior</span><span class="chip on">Interior</span><span class="cap plain">starter labels for buildings</span></div>
+            <span class="cap plain">Labels only filter. No calculation depends on them.</span>
+          </div>
+          <div class="box">
+            <div class="row" style="justify-content:space-between"><span class="cap">Templates</span><span class="tag prop">proposal</span></div>
+            <span><b>Midpoly environment</b> · 2 pipelines · starter board · labels Exterior, Interior</span>
+            <span class="cap plain">Saved from Harbor District. No people, dates or cards.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 2. Настройка проекта -->
+<section id="s-setup" class="stack">
+  <div class="sec-head"><span class="tier-tag first">Ярус 2 · Проект из шаблона</span><h2>2. Настройка проекта: доска</h2></div>
+  <p class="note">По брифу статус карточки и столбец доски — разные вещи. У каждого проекта своя доска: у столбца есть название, место и статусы, которые в нём стоят. Review и Client Review стоят в одном столбце In Review, по статусу видно, кто сейчас смотрит. Новый проект получает стартовую доску. Список участников ведёт PM: участники видят и двигают все карточки проекта.</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item">Table</span><span class="item">Board</span><span class="item">Waiting for client <span class="n" data-count="client"></span></span></div>
+      <div class="grp"><span class="cap">Setup</span><span class="item on">Project setup</span><span class="item">Studio catalog</span></div>
+      <div class="who"><b>Petra Novak</b>PM</div>
+    </nav>
+    <div class="main">
+      <div class="headline">
+        <div class="stack" style="gap:2px"><span class="crumbs">Harbor District / Setup</span><h1>Project setup</h1><span class="cap plain">Created from template Midpoly environment <span class="tag prop">proposal</span></span></div>
+        <div class="row"><span class="btn">Save as template…</span><span class="btn primary">Save</span></div>
+      </div>
+      <div class="tabs"><span class="on">Board</span><span>Lanes</span><span>Participants</span><span>Links</span></div>
+      <div class="two">
+        <div class="stack">
+          <table class="table">
+            <thead><tr><th>Column</th><th>Category</th><th>Statuses in the column</th></tr></thead>
+            <tbody>
+              <tr><td><b>To Do</b></td><td>Queue</td><td><span class="chip on">New</span></td></tr>
+              <tr><td><b>In Progress</b></td><td>Work</td><td><span class="chip on">In Progress</span></td></tr>
+              <tr class="sel"><td><b>In Review</b></td><td>Review</td><td><span class="chip on">Review</span> <span class="chip on">Client Review</span></td></tr>
+              <tr><td><b>Done</b></td><td>Done</td><td><span class="chip on">Done</span></td></tr>
+            </tbody>
+          </table>
+          <span class="cap plain">A column holds statuses of one category. A status is in one column at most. A card moved into a column with several statuses takes the first of them.</span>
+          <span class="cap" style="margin-top:4px">Board preview</span>
+          <div class="board-prev">
+            <div class="col"><b>To Do</b><span class="tag">New</span></div>
+            <div class="col"><b>In Progress</b><span class="tag">In Progress</span></div>
+            <div class="col"><b>In Review</b><span class="row" style="gap:4px"><span class="tag accent">Review</span><span class="tag accent">Client Review</span></span></div>
+            <div class="col"><b>Done</b><span class="tag ok">Done</span></div>
+          </div>
+        </div>
+        <div class="stack">
+          <div class="open-q">
+            <span class="cap">Open question · brief</span>
+            <span>Who sets up the board of a project: the PM of this project and Founder, or everyone with the “change dictionaries” permission? And can a project have statuses of its own?</span>
+          </div>
+          <div class="box">
+            <span class="cap">Participants</span>
+            <span>See and move every card of the project between queue and work. Review and money do not depend on it.</span>
+            <span class="cap plain">The list is kept by the PM of the project.</span>
+          </div>
+          <div class="box">
+            <span class="cap">Links</span>
+            <dl class="facts"><dt>Discord forum</dt><dd>#harbor-district</dd><dt>Drive root</dt><dd>Harbor District / <span class="tag prop">proposal</span></dd><dt>SVN root</dt><dd>/harbor <span class="tag prop">proposal</span></dd></dl>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 3. Таблица проекта -->
+<section id="s-table" class="stack">
+  <div class="sec-head"><span class="tier-tag first">Ярус 3 · Работа со стадиями</span><h2>3. Таблица проекта: темы и треды</h2></div>
+  <p class="note">Таблица «объект × стадия», как главная таблица Kitsu. Строки сгруппированы по теме, внутри темы — по треду. Тред — это строка-группа с суммами, а не третий уровень дерева: своих стадий, статуса и часов у него нет. В свёрнутом треде в столбце стадии видно, сколько таких стадий принято из скольких. Небольшой ассет — тред с одной карточкой — выглядит как обычная строка. Домашний экран PM.</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item on">Table</span><span class="item">Board</span><span class="item">Waiting for client <span class="n" data-count="client"></span></span></div>
+      <div class="grp"><span class="cap">Setup</span><span class="item">Project setup</span><span class="item">Studio catalog</span></div>
+      <div class="who"><b>Petra Novak</b>PM</div>
+    </nav>
+    <div class="main">
+      <div class="headline">
+        <div class="stack" style="gap:2px"><span class="crumbs">Work / Harbor District</span><h1>Table</h1></div>
+        <div class="row"><span class="btn">Paste from table…</span><span class="btn primary">New object</span></div>
+      </div>
+      <div class="filters">
+        <div class="filter"><span class="cap">Project</span><span class="field">Harbor District</span></div>
+        <div class="filter"><span class="cap">Group by</span><span class="field">Lane, thread</span></div>
+        <div class="filter"><span class="cap">Label</span><span class="field">All labels</span></div>
+        <div class="filter"><span class="cap">Cell</span><span class="field">All cells</span></div>
+        <div class="filter"><span class="cap">Responsible</span><span class="field">Everyone</span></div>
+      </div>
+      <table class="table" id="project-table"></table>
+      <span class="cap plain">▸ collapsed thread: “done / total” of each stage across its cards. ▾ expanded thread: its cards. Click a thread name to open the thread.</span>
+    </div>
+  </div></div>
+</section>
+
+<!-- 4. Тред Bank -->
+<section id="s-thread" class="stack">
+  <div class="sec-head"><span class="tier-tag first">Ярус 3 · Работа со стадиями</span><h2>4. Тред Bank</h2></div>
+  <p class="note">Пример из брифа. Лид сделал общий блокаут здания (стадия ref/blockout без объекта), клиент принял его целиком. Потом лид нарезал здание на части: каждая часть — объект со своими стадиями. Внешнее и внутреннее различают метки, а не вложенность. Помещения этажа — не объекты, это промежуточные показы внутри Floor 1. Стойка — проп, сделанный прямо в треде здания. Наверху — суммы по карточкам треда: у самого треда своих цифр нет. Смотрит PM: счётчик стадий сейчас видят только Team Lead, PM и Founder.</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item on">Table</span><span class="item">Board</span><span class="item">Waiting for client <span class="n" data-count="client"></span></span></div>
+      <div class="grp"><span class="cap">Setup</span><span class="item">Project setup</span><span class="item">Studio catalog</span></div>
+      <div class="who"><b>Petra Novak</b>PM</div>
+    </nav>
+    <div class="main">
+      <div class="headline">
+        <div class="stack" style="gap:2px"><span class="crumbs">Harbor District / Downtown / Thread</span><h1>Bank</h1>
+          <span class="row" style="gap:12px"><a href="#s-links">Open in Discord ↗</a><span class="cap plain">#harbor-district · thread</span></span></div>
+        <div class="row"><span class="btn">Paste parts from table…</span><span class="btn primary">New object in thread</span></div>
+      </div>
+      <div class="stats" id="thread-stats"></div>
+      <div class="row">
+        <span class="cap">Label</span>
+        <span class="seg" id="thread-labels"></span>
+      </div>
+      <table class="table" id="thread-table"></table>
+      <div class="three">
+        <div class="callout" id="size-callout"></div>
+        <div class="open-q">
+          <span class="cap">Open question · brief</span>
+          <span><b>Bank counter</b> is a prop made in the building's thread. Later it goes to the shared library with a lane of its own. Are all cards of a thread in one lane?</span>
+        </div>
+        <div class="open-q">
+          <span class="cap">Open question · brief</span>
+          <span>The brief says the PM adds objects; the lead cuts the building into parts. Does the lead add the parts to the thread on their own?</span>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 5. Новый объект в треде -->
+<section id="s-new" class="stack">
+  <div class="sec-head"><span class="tier-tag first">Ярус 3 · Работа со стадиями</span><h2>5. Новый объект в треде</h2></div>
+  <p class="note">Объект заводится один раз: в новый тред или в существующий. Новый тред MOP сам создаёт на форуме Discord. Пайплайн предлагает стадии, лишние снимают галочкой (здесь сняты Destr и misc). Подсказка о размере напоминает правило брифа: объект делает один человек за дни, самое большее за две-три недели работы; больше — это два объекта. Пороги в часах — предложение. Для серии частей есть «сохранить и добавить ещё» и вставка из таблицы.</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item on">Table</span><span class="item">Board</span><span class="item">Waiting for client <span class="n" data-count="client"></span></span></div>
+      <div class="grp"><span class="cap">Setup</span><span class="item">Project setup</span><span class="item">Studio catalog</span></div>
+      <div class="who"><b>Petra Novak</b>PM</div>
+    </nav>
+    <div class="main with-drawer">
+      <div class="content faded">
+        <div class="stack" style="gap:2px"><span class="crumbs">Harbor District / Downtown / Thread</span><h1>Bank</h1></div>
+        <span class="cap plain" id="faded-sum"></span>
+        <div class="open-q" style="color:var(--ink)">
+          <span class="cap">Open question · brief</span>
+          <span>Who presses “New object in thread” for the parts of a building: the PM, as the brief says now, or the lead who cuts the building?</span>
+        </div>
+      </div>
+      <aside class="drawer">
+        <div class="row" style="justify-content:space-between"><span class="crumbs">Harbor District</span><span>✕</span></div>
+        <h3 style="font-size:16px">New object</h3>
+        <div class="filter"><span class="cap">Thread</span>
+          <span><span class="radio on"></span>Existing thread <span class="field" style="display:inline-block;min-width:120px;vertical-align:middle">Bank</span></span>
+          <span><span class="radio"></span>New thread <span class="cap plain">— MOP creates it in #harbor-district</span></span>
+        </div>
+        <div class="filter"><span class="cap">Lane</span><span class="field">Downtown</span></div>
+        <div class="filter"><span class="cap">Name</span><span class="field">Floor 2</span></div>
+        <div class="filter"><span class="cap">Labels</span><span class="row"><span class="chip on">Interior ✕</span><span class="chip off">+ label</span></span></div>
+        <div class="filter"><span class="cap">Pipeline</span><span class="field">Midpoly asset</span></div>
+        <div class="filter"><span class="cap">Stages</span>
+          <span><span class="check on"></span>ref/blockout</span>
+          <span><span class="check on"></span>lod00</span>
+          <span><span class="check on"></span>set dressing</span>
+          <span><span class="check on"></span>lods/cls</span>
+          <span class="st-new"><span class="check"></span>Destr <span class="cap plain">default, unchecked here</span></span>
+          <span class="st-new"><span class="check"></span>misc <span class="cap plain">default, unchecked here</span></span>
+          <span class="st-new"><span class="check"></span>Dmg · Atlas <span class="cap plain">optional</span></span>
+        </div>
+        <div class="row"><div class="filter"><span class="cap">Cell</span><span class="field">Cell B</span></div><div class="filter"><span class="cap">Responsible</span><span class="field">Not assigned</span></div></div>
+        <div class="callout"><span class="cap" style="color:var(--warn-ink)">Size</span><span>One person, days — at most 2–3 weeks. Bigger? Split it by structure, for example Floor 2 west and Floor 2 east.</span><span class="cap plain"><span class="tag prop">proposal</span> a warning at 120h for the object and 80h for a stage, on the first estimate and on logged hours</span></div>
+        <div class="row" style="justify-content:flex-end"><span class="btn">Cancel</span><span class="btn">Save and add another</span><span class="btn primary">Create</span></div>
+      </aside>
+    </div>
+  </div></div>
+</section>
+
+<!-- 6. Очередь ревью -->
+<section id="s-review" class="stack">
+  <div class="sec-head"><span class="tier-tag">Ярус 4 · Решение ревью</span><h2>6. Очередь ревью и решение</h2></div>
+  <p class="note">Домашний экран Cell Lead. Картинок в MOP нет: показ открывается ссылкой на конкретное сообщение в треде. Решение — в MOP: «принять» переводит карточку клиентского проекта в Client Review, и она ждёт клиента; у внутреннего проекта сразу в Done. «Вернуть» требует одну причину и замечание; замечание бот публикует в тред от имени лида и упоминает ответственного. В очереди — только карточки, где лид проверяющий. Как это делается командами в Discord, Founder ещё не решил.</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item on">Review queue <span class="n" data-count="review"></span></span><span class="item">Table · Cell A</span><span class="item">Board</span></div>
+      <div class="who"><b>Jonas Hale</b>Cell Lead · Cell A</div>
+    </nav>
+    <div class="main with-drawer">
+      <div class="content">
+        <div class="headline">
+          <div class="stack" style="gap:2px"><span class="crumbs">Work / Review</span><h1>Waiting for my review</h1></div>
+          <div class="filters"><div class="filter"><span class="cap">Project</span><span class="field">All my projects</span></div></div>
+        </div>
+        <table class="table" id="review-table"></table>
+        <span class="cap plain">Oldest showing first. “Logged” — hours on the stage at the moment of the showing.</span>
+      </div>
+      <aside class="drawer" id="review-drawer"></aside>
+    </div>
+  </div></div>
+</section>
+
+<!-- 7. Ждёт клиента -->
+<section id="s-client" class="stack">
+  <div class="sec-head"><span class="tier-tag">Ярус 4 · Решение ревью</span><h2>7. Ждёт клиента</h2></div>
+  <p class="note">Окно PM. Здесь карточки, которые проверяющий принял, — они в Client Review. Приёмку клиентом PM отмечает по одной карточке или по нескольким сразу и прикладывает ссылку на сообщение клиента. Если клиент не принял, PM возвращает карточку в работу с причиной и замечанием клиента. Кнопки «клиент принял весь тред» нет: что значит метка приёмки на треде с несколькими карточками, бриф ещё не решил.</p>
+  <div class="wire"><div class="shell">
+    <nav class="side">
+      <div class="logo">MOP</div>
+      <div class="grp"><span class="cap">Work</span><span class="item">Table</span><span class="item">Board</span><span class="item on">Waiting for client <span class="n" data-count="client"></span></span></div>
+      <div class="grp"><span class="cap">Setup</span><span class="item">Project setup</span><span class="item">Studio catalog</span></div>
+      <div class="who"><b>Petra Novak</b>PM</div>
+    </nav>
+    <div class="main">
+      <div class="headline">
+        <div class="stack" style="gap:2px"><span class="crumbs">Work / Client</span><h1>Waiting for client</h1></div>
+        <div class="filters"><div class="filter"><span class="cap">Project</span><span class="field">My projects</span></div></div>
+      </div>
+      <table class="table" id="client-table"></table>
+      <div class="two">
+        <div class="box">
+          <span class="cap">Selected: <span id="client-selected"></span></span>
+          <div class="filter"><span class="cap">Link to the client's message</span><span class="field">https://discord.com/channels/…/…</span></div>
+          <div class="row"><span class="btn primary">Mark accepted by client</span><span class="btn">Return from client…</span></div>
+          <span class="cap plain">For a one-card thread the bot puts the acceptance tag on the thread. Return asks for a reason and the client's remark.</span>
+        </div>
+        <div class="open-q">
+          <span class="cap">Open question · brief</span>
+          <span>Thread Bank has <span id="bank-cards-q"></span> cards. A client acceptance tag on the thread in Discord — does it mean all of them, or is acceptance marked per card only? Until it is decided, MOP accepts per card.</span>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 8. Окна по ролям -->
+<section id="s-roles" class="stack">
+  <div class="sec-head"><span class="tier-tag">Ярус 5 · Окна по ролям</span><h2>8. Меню и домашний экран ролей</h2></div>
+  <p class="note">Как в Kitsu: у каждой роли свой домашний экран (подсвечен) и короткое меню. Это удобство, а не защита: что человек видит и меняет, решает база. У человека с двумя ролями меню — объединение. Треды отдельным пунктом меню не стоят: в тред попадают из таблицы, доски или панели карточки. Какой экран у роли первый — вопрос 4 из <code>docs/kitsu-screen-map.md</code>.</p>
+  <div class="roles">
+    <div class="role">
+      <div class="head"><b>Artist</b><span class="cap">Discord first</span></div>
+      <div class="menu"><span class="cap">Work</span><span class="item home">Board · mine</span><span class="item">Table</span><span class="item dim">Card panel (read)</span></div>
+      <div class="foot">В Discord, в треде своей задачи: время, показ, «на ревью». Бот сам находит карточку треда.</div>
+    </div>
+    <div class="role">
+      <div class="head"><b>Cell Lead</b><span class="cap">Discord + web</span></div>
+      <div class="menu"><span class="cap">Work</span><span class="item home">Review queue</span><span class="item">Table · my cell</span><span class="item">Board</span></div>
+      <div class="foot">Принять или вернуть с причиной, назначения в ячейке, On hold, архив; нарезка здания — вопрос</div>
+    </div>
+    <div class="role">
+      <div class="head"><b>Team Lead</b><span class="cap">web</span></div>
+      <div class="menu"><span class="cap">Work</span><span class="item home">Table · all cells</span><span class="item">Board</span><span class="cap">Setup</span><span class="item">Studio catalog</span></div>
+      <div class="foot">Объекты и их распределение по ячейкам; справочники</div>
+    </div>
+    <div class="role">
+      <div class="head"><b>PM</b><span class="cap">web + Discord</span></div>
+      <div class="menu"><span class="cap">Work</span><span class="item home">Table · my projects</span><span class="item">Board</span><span class="item">Waiting for client</span><span class="cap">Setup</span><span class="item">Project setup</span><span class="item">Studio catalog</span></div>
+      <div class="foot">Объекты в треды, участники, приёмка клиентом, On hold, архив</div>
+    </div>
+    <div class="role">
+      <div class="head"><b>Founder</b><span class="cap">web</span></div>
+      <div class="menu"><span class="cap">Work</span><span class="item home">Projects</span><span class="item">Table</span><span class="item">Board</span><span class="cap">Setup</span><span class="item">Studio catalog</span><span class="item">Templates</span><span class="item">Permissions</span></div>
+      <div class="foot">Всё, включая деньги — в соседних доменах</div>
+    </div>
+  </div>
+</section>
+
+<!-- 9. Связи и события -->
+<section id="s-links" class="stack">
+  <div class="sec-head"><span class="tier-tag">Ярус 6 · Связи и события</span><h2>9. Панель объекта и тред в Discord</h2></div>
+  <p class="note">Слева — панель объекта Vault. Тред у Vault общий со всеми частями банка. Ссылки на Google Drive и пути SVN — предложение: SVN в брифе нет. В историю попадают события: показ из Discord, решение ревью, коммит SVN. Справа — схема того, как бот работает в треде с несколькими карточками: одну подходящую карточку он берёт молча, из нескольких предлагает короткий список. Как выглядит этот список и видят ли его другие участники треда — открытый вопрос брифа «Формы Discord».</p>
+  <div class="two">
+    <div class="wire"><div class="shell" style="grid-template-columns:1fr">
+      <aside class="drawer" id="object-panel" style="border-left:0"></aside>
+    </div></div>
+    <div class="stack">
+      <div class="disc">
+        <div class="dhead"><span><b>Bank</b> <span class="cap plain">thread in #harbor-district</span></span><span class="cap">schematic, not Discord's look</span></div>
+        <div class="msgs">
+          <div class="msg"><span class="from">Ilya Brandt<span class="t">Dec 6, 11:02</span></span><span class="body"><span class="cmd">/logwork 3h</span> counter top bevels</span></div>
+          <div class="msg bot only"><span class="from">MOP<span class="t">only you can see this</span></span><span class="body">You have 2 cards in this thread. Which one?<br>1 · Bank counter · lod00<br>2 · Grounds · ref/blockout (On hold)</span></div>
+          <div class="msg"><span class="from">Ilya Brandt<span class="t">Dec 6, 11:02</span></span><span class="body">1</span></div>
+          <div class="msg bot only"><span class="from">MOP<span class="t">only you can see this</span></span><span class="body">Logged 3h on Bank counter · lod00 for Dec 6.</span></div>
+          <div class="msg bot"><span class="from">MOP<span class="t">Dec 5, 14:10</span></span><span class="body">Main entrance · lod00 is shown for review by Sven Arkady. @Jonas Hale</span></div>
+        </div>
+      </div>
+      <div class="open-q">
+        <span class="cap">Open questions · brief</span>
+        <span>Forms in Discord: how the short list looks and whether others in the thread see the command. Review commands in Discord: not decided by Founder yet.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<script>
+// Один набор выдуманных данных на все экраны: суммы и очереди считаются из него.
+const STAGES = ['ref/blockout', 'lod00', 'set dressing', 'lods/cls', 'Texture/Materials'];
+const ORDER = ['New', 'In Progress', 'Review', 'Client Review', 'Done'];
+const S = (status, who, extra) => Object.assign({ status, who: who || '' }, extra || {});
+const DATA = [
+  { project: 'Harbor District', lane: 'Downtown', thread: 'Bank', open: true, cards: [
+    { name: 'Bank — general blockout', standalone: true, label: '', pipeline: 'Stage without object', cell: 'Cell A', logged: 34,
+      stages: { 'ref/blockout': S('Done', 'Jonas Hale') } },
+    { name: 'Facade & roof', label: 'Exterior', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 41,
+      stages: { 'ref/blockout': S('Done', 'Mira Castell'), 'lod00': S('In Progress', 'Mira Castell'), 'set dressing': S('New', 'Mira Castell'), 'lods/cls': S('New') } },
+    { name: 'Main entrance', label: 'Exterior', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 38,
+      stages: { 'ref/blockout': S('Done', 'Sven Arkady'), 'lod00': S('Review', 'Sven Arkady', { shown: 'Dec 5, 14:10', atShow: '21h', order: 2 }), 'set dressing': S('New', 'Sven Arkady'), 'lods/cls': S('New') } },
+    { name: 'Grounds', label: 'Exterior', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 9, hold: 'Waiting for the client: plant references',
+      stages: { 'ref/blockout': S('In Progress', 'Ilya Brandt'), 'lod00': S('New', 'Ilya Brandt'), 'set dressing': S('New', 'Ilya Brandt') } },
+    { name: 'Main hall + atrium', label: 'Interior', pipeline: 'Midpoly asset', cell: 'Cell B', logged: 63,
+      stages: { 'ref/blockout': S('Done', 'Dana Whitlow'), 'lod00': S('In Progress', 'Dana Whitlow'), 'set dressing': S('New', 'Dana Whitlow'), 'lods/cls': S('New') } },
+    { name: 'Vault', label: 'Interior', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 47,
+      stages: { 'ref/blockout': S('Done', 'Tomas Reik'), 'lod00': S('Client Review', 'Tomas Reik', { accepted: 'Dec 3', by: 'Jonas Hale' }), 'set dressing': S('New', 'Tomas Reik'), 'lods/cls': S('New') } },
+    { name: 'Floor 1', label: 'Interior', pipeline: 'Midpoly asset', cell: 'Cell B', logged: 131,
+      stages: { 'ref/blockout': S('Done', 'Oskar Vey'), 'lod00': S('In Progress', 'Oskar Vey', { logged: 86 }), 'set dressing': S('New', 'Oskar Vey'), 'lods/cls': S('New') } },
+    { name: 'Bank counter', label: '', pipeline: 'Unique asset', cell: 'Cell A', logged: 12, prop: true,
+      stages: { 'lod00': S('In Progress', 'Ilya Brandt'), 'lods/cls': S('New'), 'Texture/Materials': S('New', 'Ilya Brandt') } },
+  ] },
+  { project: 'Harbor District', lane: 'Downtown', thread: 'Clock tower', expanded: true, cards: [
+    { name: 'Clock tower — general blockout', standalone: true, label: '', pipeline: 'Stage without object', cell: 'Cell B', logged: 12,
+      stages: { 'ref/blockout': S('Done', 'Rhea Lind') } },
+    { name: 'Tower body', label: 'Exterior', pipeline: 'Midpoly asset', cell: 'Cell B', logged: 14,
+      stages: { 'ref/blockout': S('Done', 'Dana Whitlow'), 'lod00': S('New', 'Dana Whitlow'), 'set dressing': S('New'), 'lods/cls': S('New') } },
+    { name: 'Clock room', label: 'Interior', pipeline: 'Midpoly asset', cell: 'Cell B', logged: 6,
+      stages: { 'ref/blockout': S('In Progress', 'Oskar Vey'), 'lod00': S('New', 'Oskar Vey'), 'set dressing': S('New') } },
+  ] },
+  { project: 'Harbor District', lane: 'Downtown', thread: 'Kiosk', cards: [
+    { name: 'Kiosk', label: '', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 15,
+      stages: { 'ref/blockout': S('Done', 'Sven Arkady'), 'lod00': S('Done', 'Sven Arkady'), 'lods/cls': S('In Progress', 'Sven Arkady') } },
+  ] },
+  { project: 'Harbor District', lane: 'Industrial zone', thread: 'Warehouse', cards: [
+    { name: 'Warehouse', label: '', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 36,
+      stages: { 'ref/blockout': S('Done', 'Mira Castell'), 'lod00': S('Review', 'Mira Castell', { shown: 'Dec 4, 16:20', atShow: '18h', order: 1 }), 'set dressing': S('In Progress', 'Mira Castell'), 'lods/cls': S('New') } },
+  ] },
+  { project: 'Harbor District', lane: 'Industrial zone', thread: 'Crane rail', cards: [
+    { name: 'Crane rail', label: '', pipeline: 'Midpoly asset', cell: 'Cell A', logged: 8,
+      stages: { 'ref/blockout': S('Done', 'Ilya Brandt'), 'lod00': S('New', 'Ilya Brandt'), 'lods/cls': S('New') } },
+  ] },
+  { project: 'North Docks', lane: 'Coast', thread: 'Lighthouse', cards: [
+    { name: 'Lighthouse', label: 'Exterior', pipeline: 'Midpoly asset', cell: 'Cell B', logged: 29,
+      stages: { 'ref/blockout': S('Done', 'Dana Whitlow'), 'lod00': S('Done', 'Dana Whitlow'), 'lods/cls': S('Client Review', 'Dana Whitlow', { accepted: 'Dec 2', by: 'Rhea Lind' }) } },
+  ] },
+];
+// Пороги размера — предложение координатора, в бриф не записаны.
+const OBJECT_LIMIT = 120, STAGE_LIMIT = 80;
+const limitOf = (c) => c.standalone ? STAGE_LIMIT : OBJECT_LIMIT;
+const over = (c) => c.logged > limitOf(c);
+const CELL_LEAD = { 'Cell A': 'Jonas Hale', 'Cell B': 'Rhea Lind' };
+const ME_LEAD = 'Jonas Hale';
+const PROJECT = 'Harbor District';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stClass = (st) => ({ 'New': 'st-new', 'In Progress': 'st-work', 'Review': 'st-review', 'Client Review': 'st-review', 'Done': 'st-done' }[st]);
+const h = (n) => n + 'h';
+const stagesOf = (card) => Object.entries(card.stages);
+const doneOf = (card) => stagesOf(card).filter(([, s]) => s.status === 'Done').length;
+const slowest = (card) => stagesOf(card).map(([, s]) => s.status).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0];
+const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
+const threadSum = (t) => ({
+  cards: t.cards.length,
+  stages: sum(t.cards, (c) => stagesOf(c).length),
+  done: sum(t.cards, doneOf),
+  review: sum(t.cards, (c) => stagesOf(c).filter(([, s]) => s.status === 'Review').length),
+  client: sum(t.cards, (c) => stagesOf(c).filter(([, s]) => s.status === 'Client Review').length),
+  hold: t.cards.filter((c) => c.hold).length,
+  logged: sum(t.cards, (c) => c.logged),
+});
+const stageCell = (s) => s
+  ? `<div class="cell-st"><span class="${stClass(s.status)}">${esc(s.status)}</span><span class="who">${esc(s.who || 'Not assigned')}</span></div>`
+  : '<span class="none">—</span>';
+const nameCell = (c, showLabelTags) => {
+  const tags = [];
+  if (c.hold) tags.push('<span class="tag warn">On hold</span>');
+  if (over(c)) tags.push(`<span class="tag warn">over ${limitOf(c)}h</span>`);
+  if (c.prop) tags.push('<span class="tag q">lane?</span>');
+  const sub = c.standalone ? `Stage, no object · ${c.cell}` : `${c.pipeline} · ${c.cell}`;
+  return `<div class="cardname"><b>${esc(c.name)}</b><span class="sub">${esc(sub)}</span>${tags.length ? `<span class="row" style="gap:4px;margin-top:2px">${tags.join('')}</span>` : ''}</div>`;
+};
+const labelCell = (c) => c.label ? `<span class="chip on">${esc(c.label)}</span>` : '<span class="none">—</span>';
+const head = () => `<thead><tr><th>Card</th><th>Label</th>${STAGES.map((s) => `<th class="stage">${esc(s)}</th>`).join('')}<th class="num">Done</th><th class="num">Logged</th></tr></thead>`;
+const cardRow = (c, cls) => `<tr class="${cls || ''}"><td>${nameCell(c)}</td><td>${labelCell(c)}</td>${STAGES.map((st) => `<td>${stageCell(c.stages[st])}</td>`).join('')}<td class="num">${doneOf(c)} / ${stagesOf(c).length}</td><td class="num">${h(c.logged)}</td></tr>`;
+
+// Экран 3: таблица проекта
+(function projectTable() {
+  const threads = DATA.filter((t) => t.project === PROJECT);
+  const lanes = [...new Set(threads.map((t) => t.lane))];
+  let body = '';
+  for (const lane of lanes) {
+    const lt = threads.filter((t) => t.lane === lane);
+    body += `<tr class="lane-row"><td colspan="${STAGES.length + 4}">${esc(lane)} · ${lt.length} threads · ${sum(lt, (t) => t.cards.length)} cards</td></tr>`;
+    for (const t of lt) {
+      if (t.cards.length === 1) { body += cardRow(t.cards[0]); continue; }
+      const s = threadSum(t);
+      const perStage = STAGES.map((st) => {
+        const all = t.cards.filter((c) => c.stages[st]);
+        return all.length ? `<td class="sum-cell">${all.filter((c) => c.stages[st].status === 'Done').length} / ${all.length}</td>` : '<td><span class="none">—</span></td>';
+      }).join('');
+      const extra = [s.review ? `${s.review} in review` : '', s.client ? `${s.client} client review` : '', s.hold ? `${s.hold} on hold` : ''].filter(Boolean).join(' · ');
+      body += `<tr class="thread-row"><td>${t.expanded ? '▾' : '▸'} <a href="#s-thread">${esc(t.thread)}</a><div class="cap plain" style="font-weight:400">Thread · ${s.cards} cards${extra ? ' · ' + extra : ''}</div></td><td></td>${perStage}<td class="num">${s.done} / ${s.stages}</td><td class="num">${h(s.logged)}</td></tr>`;
+      if (t.expanded) t.cards.forEach((c) => { body += cardRow(c, 'child'); });
+    }
+  }
+  const all = threads.flatMap((t) => t.cards);
+  const foot = `<tfoot><tr><td colspan="${STAGES.length + 2}">${threads.length} threads · ${all.length} cards · ${sum(all, (c) => stagesOf(c).length)} stages</td><td class="num" id="pt-done">${sum(all, doneOf)} / ${sum(all, (c) => stagesOf(c).length)}</td><td class="num" id="pt-logged">${h(sum(all, (c) => c.logged))}</td></tr></tfoot>`;
+  document.getElementById('project-table').innerHTML = head() + `<tbody>${body}</tbody>` + foot;
+})();
+
+// Экран 4: тред Bank
+const BANK = DATA.find((t) => t.thread === 'Bank');
+(function threadPage() {
+  const s = threadSum(BANK);
+  const stat = (label, val, cls) => `<div class="stat ${cls || ''}"><span class="cap">${label}</span><b>${val}</b></div>`;
+  document.getElementById('thread-stats').innerHTML =
+    stat('Cards', s.cards) + stat('Stages done', `${s.done} of ${s.stages}`) + stat('Review', s.review, 'accent') +
+    stat('Client Review', s.client, 'accent') + stat('On hold', s.hold, 'warn') + stat('Logged', h(s.logged)) +
+    '<div class="stat" style="justify-content:center;max-width:260px"><span class="cap plain">The thread has no status, estimate or hours of its own: these are sums of its cards.</span></div>';
+  const lab = (l) => BANK.cards.filter((c) => c.label === l).length;
+  document.getElementById('thread-labels').innerHTML =
+    `<span class="chip on">All ${s.cards}</span><span class="chip">Exterior ${lab('Exterior')}</span><span class="chip">Interior ${lab('Interior')}</span><span class="chip">No label ${lab('')}</span>`;
+  const rows = BANK.cards.map((c) => cardRow(c, over(c) ? 'sel' : '')).join('');
+  const foot = `<tfoot><tr><td colspan="${STAGES.length + 2}">${s.cards} cards · ${s.stages} stages</td><td class="num">${s.done} / ${s.stages}</td><td class="num">${h(s.logged)}</td></tr></tfoot>`;
+  document.getElementById('thread-table').innerHTML = head() + `<tbody>${rows}</tbody>` + foot;
+  const big = BANK.cards.find(over);
+  const bigStage = stagesOf(big).find(([, st]) => (st.logged || 0) > STAGE_LIMIT);
+  document.getElementById('size-callout').innerHTML =
+    `<span class="cap" style="color:var(--warn-ink)">Size warning · example</span>` +
+    `<span><b>${esc(big.name)}</b>: ${h(big.logged)} logged, more than ${OBJECT_LIMIT}h for an object` +
+    (bigStage ? `; its ${esc(bigStage[0])} alone has ${h(bigStage[1].logged)}, more than ${STAGE_LIMIT}h for a stage` : '') +
+    `. ${doneOf(big)} of ${stagesOf(big).length} stages done. Split it by structure, for example Floor 1 west and Floor 1 east.</span>` +
+    `<span><span class="tag prop">proposal</span> <span class="cap plain">a warning, not a ban; ${OBJECT_LIMIT}h for an object, ${STAGE_LIMIT}h for a stage</span></span>` +
+    `<span><span class="tag q">question</span> <span class="cap plain">who sees it; what to do with giants already in work</span></span>`;
+  document.getElementById('faded-sum').textContent = `${s.cards} cards · ${s.done} of ${s.stages} stages done · ${h(s.logged)} logged`;
+  document.getElementById('bank-cards-q').textContent = s.cards;
+})();
+
+// Экраны 6 и 7: очереди считаются из тех же карточек
+const allStages = DATA.flatMap((t) => t.cards.flatMap((c) => stagesOf(c).map(([stage, s]) => ({ t, c, stage, s }))));
+const reviewQ = allStages.filter((x) => x.s.status === 'Review' && CELL_LEAD[x.c.cell] === ME_LEAD).sort((a, b) => a.s.order - b.s.order);
+const clientQ = allStages.filter((x) => x.s.status === 'Client Review');
+const where = (x) => x.t.cards.length > 1 ? `${x.t.thread} / ${x.c.name}` : x.c.name;
+(function reviewScreen() {
+  const rows = reviewQ.map((x, i) => `<tr class="${x.c.name === 'Main entrance' ? 'sel' : ''}"><td><b>${esc(where(x))}</b><div class="cap plain">${esc(x.t.project)} · ${esc(x.t.lane)}</div></td><td>${esc(x.stage)}</td><td>${esc(x.s.who)}</td><td>${esc(x.s.shown)}</td><td class="num">${esc(x.s.atShow)}</td><td><a href="#s-review">showing ↗</a></td></tr>`).join('');
+  document.getElementById('review-table').innerHTML = `<thead><tr><th>Card</th><th>Stage</th><th>Responsible</th><th>Shown</th><th class="num">Logged</th><th></th></tr></thead><tbody>${rows}</tbody>`;
+  const x = reviewQ.find((r) => r.c.name === 'Main entrance');
+  document.getElementById('review-drawer').innerHTML = `
+    <div class="row" style="justify-content:space-between"><span class="crumbs">${esc(x.t.project)} / ${esc(x.t.lane)} / ${esc(x.t.thread)}</span><span>✕</span></div>
+    <h3 style="font-size:16px">${esc(x.c.name)} · ${esc(x.stage)}</h3>
+    <div class="row"><span class="tag accent">${esc(x.s.status)}</span><span class="cap plain">waiting for you</span></div>
+    <dl><dt>Responsible</dt><dd>${esc(x.s.who)}</dd><dt>Reviewer</dt><dd>${esc(ME_LEAD)} <span class="cap plain">default: the lead of the card's cell</span></dd><dt>Showing</dt><dd><a href="#s-links">Discord message ↗</a> · ${esc(x.s.shown)}</dd></dl>
+    <div class="box"><span class="btn primary" style="align-self:flex-start">Accept</span><span class="cap plain">→ Client Review: waits for the client. In an internal project → Done.</span></div>
+    <div class="box">
+      <span class="cap">Return · one reason</span>
+      <div class="reason"><span><span class="radio on"></span>Missed check</span><span class="hint">The requirement was already written down and not met</span></div>
+      <div class="reason"><span><span class="radio"></span>Task setup</span><span class="hint">There was no requirement, or it changed after the showing</span></div>
+      <div class="reason"><span><span class="radio"></span>Development</span><span class="hint">Not a requirement: how to make it better</span></div>
+      <div class="filter"><span class="cap">Remark</span><span class="field area">Canopy is 40 cm lower than in the accepted blockout. Height is in the client's metrics sheet.</span></div>
+      <span class="btn" style="align-self:flex-start">Return</span>
+      <span class="cap plain">The bot posts the remark to the ${esc(x.t.thread)} thread as you and mentions ${esc(x.s.who)}. MOP keeps the text and the link with the decision.</span>
+    </div>`;
+  document.querySelectorAll('[data-count="review"]').forEach((e) => { e.textContent = reviewQ.length; });
+})();
+(function clientScreen() {
+  const pick = clientQ.find((x) => x.t.cards.length === 1);
+  const rows = clientQ.map((x) => `<tr class="${x === pick ? 'sel' : ''}"><td><span class="check ${x === pick ? 'on' : ''}"></span></td><td>${esc(x.t.project)}</td><td><b>${esc(where(x))}</b></td><td>${esc(x.stage)}</td><td>${esc(x.s.who)}</td><td>${esc(x.s.by)}, ${esc(x.s.accepted)}</td></tr>`).join('');
+  document.getElementById('client-table').innerHTML = `<thead><tr><th></th><th>Project</th><th>Card</th><th>Stage</th><th>Responsible</th><th>Accepted by reviewer</th></tr></thead><tbody>${rows}</tbody>`;
+  document.getElementById('client-selected').textContent = `1 · ${where(pick)} · ${pick.stage}`;
+  document.querySelectorAll('[data-count="client"]').forEach((e) => { e.textContent = clientQ.length; });
+})();
+
+// Экран 9: панель объекта Vault
+(function objectPanel() {
+  const c = BANK.cards.find((x) => x.name === 'Vault');
+  const rows = stagesOf(c).map(([st, s]) => `<tr><td>${esc(st)}</td><td class="${stClass(s.status)}">${esc(s.status)}</td><td>${esc(s.who || 'Not assigned')}</td></tr>`).join('');
+  const lod = c.stages['lod00'];
+  document.getElementById('object-panel').innerHTML = `
+    <div class="row" style="justify-content:space-between"><span class="crumbs">${esc(BANK.project)} / ${esc(BANK.lane)} / ${esc(BANK.thread)}</span><span>✕</span></div>
+    <h3 style="font-size:16px">${esc(c.name)}</h3>
+    <div class="row"><span class="chip on">${esc(c.label)}</span><span class="tag">${esc(c.pipeline)}</span><span class="tag">${esc(slowest(c))}</span><span class="cap plain">follows its slowest stage</span></div>
+    <table class="table"><thead><tr><th>Stage</th><th>Status</th><th>Responsible</th></tr></thead><tbody>${rows}</tbody></table>
+    <dl>
+      <dt>Cell</dt><dd>${esc(c.cell)} · reviewer ${esc(CELL_LEAD[c.cell])}</dd>
+      <dt>Thread</dt><dd><a href="#s-links">${esc(BANK.thread)} ↗</a> <span class="cap plain">shared by ${BANK.cards.length} cards</span></dd>
+      <dt>Drive</dt><dd><a href="#s-links">Harbor District/Downtown/Bank/Vault ↗</a> <span class="tag prop">proposal</span></dd>
+      <dt>SVN</dt><dd>/harbor/downtown/bank/vault <span class="tag prop">proposal</span></dd>
+      <dt>Logged</dt><dd>${h(c.logged)}</dd>
+    </dl>
+    <span class="cap">History</span>
+    <span class="note" style="font-size:12px">
+      ${esc(lod.accepted)} · lod00 accepted by ${esc(lod.by)} → Client Review · <a href="#s-links">showing ↗</a><br>
+      Dec 2 · lod00 shown for review · ${esc(lod.who)} · Discord<br>
+      Dec 1 · SVN r1907 “vault door frame” · ${esc(lod.who)} <span class="tag prop">proposal</span><br>
+      Nov 21 · ref/blockout accepted by client · marked by Petra Novak · client's message ↗
+    </span>`;
+})();
+</script>
+</body>
+</html>
