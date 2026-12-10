@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Главное меню Kitsu — схема разделов</title>
+<style>
+:root {
+  --bg: #171c19; --surface: #1d2420; --sidebar: #121613; --ink: #b7c9b9; --muted: #8a9e8e;
+  --line: #2c372f; --accent: #8fcc9e; --selected: #232d26;
+  --ok-bg: #22362a; --ok-ink: #9ad3a8; --warn-bg: #3a3118; --warn-ink: #dcbb6a;
+  --neutral-bg: #252c27; --danger-bg: #3b2320; --danger-ink: #e39a8b;
+  --info-bg: #1d2d35; --info-ink: #8ec3db; --purple-bg: #2c2238; --purple-ink: #c6a4e8;
+  --font: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 13px; line-height: 1.5; }
+main { max-width: 1280px; margin: 0 auto; padding: 28px 24px 60px; }
+h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+h2 { margin: 36px 0 4px; font-size: 15px; font-weight: 600; color: var(--accent); }
+h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+p { margin: 0 0 8px; }
+.lead { color: var(--muted); max-width: 900px; }
+.sub { color: var(--muted); margin-bottom: 12px; max-width: 900px; }
+b { color: #d3e2d5; font-weight: 600; }
+code { font-family: inherit; color: var(--accent); }
+
+.levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+.level { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 12px; }
+.level .cap { font-size: 10px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.level .name { font-size: 15px; color: var(--accent); font-weight: 600; margin: 2px 0 6px; }
+.level.top { border-style: dashed; }
+.level ul { margin: 6px 0 0; padding-left: 16px; color: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; padding: 10px 12px; background: var(--sidebar); border: 1px solid var(--line); border-radius: 2px; color: var(--muted); font-size: 12px; }
+.legend span.item { display: inline-flex; align-items: center; gap: 6px; }
+
+.tag { display: inline-block; padding: 0 6px; border-radius: 2px; font-size: 11px; line-height: 18px; white-space: nowrap; border: 1px solid transparent; }
+.r { background: var(--neutral-bg); color: var(--ink); border-color: var(--line); }
+.r.off { opacity: 0.22; }
+.shot { background: var(--info-bg); color: var(--info-ink); }
+.later { background: var(--purple-bg); color: var(--purple-ink); }
+.doc { background: var(--ok-bg); color: var(--ok-ink); }
+.code { background: var(--warn-bg); color: var(--warn-ink); }
+.same { background: var(--ok-bg); color: var(--ok-ink); }
+.diff { background: var(--warn-bg); color: var(--warn-ink); }
+.none { background: var(--danger-bg); color: var(--danger-ink); }
+.ours { background: var(--purple-bg); color: var(--purple-ink); }
+
+table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); margin-top: 8px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--sidebar); position: sticky; top: 0; }
+tr:last-child td { border-bottom: 0; }
+td.name { width: 190px; }
+td.name .n { color: var(--accent); font-weight: 600; font-size: 14px; }
+td.name .marks { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+td.roles { width: 215px; }
+td.roles .rs { display: flex; flex-wrap: wrap; gap: 3px; }
+td.roles .note { color: var(--muted); font-size: 11px; margin-top: 4px; }
+td.proto { width: 290px; }
+td.proto .txt { color: var(--muted); font-size: 12px; margin-top: 4px; }
+td.what .unknown { color: var(--danger-ink); }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 12px; }
+.card p:last-child { margin-bottom: 0; }
+.card .muted, .muted { color: var(--muted); }
+ul.plain { margin: 6px 0 0; padding-left: 18px; }
+ul.plain li { margin-bottom: 4px; }
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 8px; }
+.part { flex: 1 1 200px; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 10px 12px; }
+.part .cap { font-size: 10px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.part .it { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.part .it:first-of-type { border-top: 0; }
+.part .it span.c { color: var(--muted); font-size: 11px; text-align: right; }
+.part .it b { color: var(--accent); }
+@media (max-width: 980px) { .levels { grid-template-columns: 1fr 1fr; } .grid2 { grid-template-columns: 1fr; } td.proto, td.roles, td.name { width: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Главное меню Kitsu — схема разделов</h1>
+  <p class="lead">Что лежит в каждом пункте левого меню Kitsu, кто его видит и как с этим соотносится прототип MOP2 — Kitsu v6. Собрано 2026-12-10 по официальной документации (kitsu.cg-wire.com, dev.kitsu.cloud) и по открытому исходному коду Kitsu версии 1.0.85. Полный текст со ссылками на каждую страницу — <code>docs/kitsu-main-menu.md</code>. Названия пунктов — как в интерфейсе Kitsu.</p>
+
+  <h2>1. Четыре уровня навигации</h2>
+  <p class="sub">Левое меню делит всё на три масштаба. Четвёртый — один проект — в левом меню не лежит вообще: он живёт в верхней панели.</p>
+  <div class="levels">
+    <div class="level"><div class="cap">Левое меню</div><div class="name">WORKSPACE</div>Личное: что касается меня, поперёк всех моих проектов.<ul><li>мои задачи</li><li>что ждёт моей проверки</li><li>мои проекты</li></ul></div>
+    <div class="level"><div class="cap">Левое меню</div><div class="name">STUDIO</div>Вся студия поперёк проектов: сводные списки и графики.<ul><li>все проекты, все люди</li><li>время, графики, задачи</li><li>лента, поиск, библиотека</li></ul></div>
+    <div class="level"><div class="cap">Левое меню</div><div class="name">ADMIN</div>Правила платформы: общие справочники и настройки. Только Studio Manager.<ul><li>отделы, стадии, статусы</li><li>ставки, лицензии, техника</li><li>шаблоны, боты, журналы</li></ul></div>
+    <div class="level top"><div class="cap">Верхняя панель</div><div class="name">Проект ▾ Раздел ▾</div>Всё про один проект: сущности, ревью, статистика, график, команда, настройки проекта.<ul><li>в левое меню не дублируется</li></ul></div>
+  </div>
+
+  <div class="legend">
+    <span class="item"><span class="tag r">SM</span> Studio Manager</span>
+    <span class="item"><span class="tag r">PM</span> Production Manager</span>
+    <span class="item"><span class="tag r">SUP</span> Supervisor</span>
+    <span class="item"><span class="tag r">ART</span> Artist</span>
+    <span class="item"><span class="tag r">VEN</span> Vendor</span>
+    <span class="item">Client — левого меню нет совсем</span>
+    <span class="item"><span class="tag shot">на снимке</span> есть на вашем снимке меню</span>
+    <span class="item"><span class="tag later">нет на снимке</span> есть в текущей версии Kitsu</span>
+    <span class="item"><span class="tag doc">док</span> пункт назван в списке меню документации</span>
+    <span class="item"><span class="tag code">код</span> в списке меню документации нет, взято из кода</span>
+  </div>
+
+  <div id="blocks"></div>
+
+  <h2>5. Навигация проекта — верхняя панель</h2>
+  <p class="sub">Выпадающий список разделов рядом с выбором проекта. В интерфейсе у частей нет названий — только разделители. Состав по коду версии 1.0.85; справа — условие показа.</p>
+  <div class="flow" id="project-nav"></div>
+  <div class="grid2">
+    <div class="card">
+      <h3>От чего зависит состав</h3>
+      <ul class="plain">
+        <li><b>Тип проекта</b> — их пять: Short, Feature Film, TV Show, Only assets, Only shots. Эпизоды появляются только в TV Show; Only assets убирает шоты, Only shots — ассеты.</li>
+        <li><b>Video Game — не тип, а стиль</b> проекта (поле Style). На состав разделов он не влияет.</li>
+        <li><b>Роль.</b> Vendor видит только сущности и Asset Type Stats. Client — Playlists, остальное по настройкам клиентского доступа. Budget — только Studio Manager. Settings — менеджер проекта и Studio Manager, остальным вместо него показан Brief.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Как это легло в прототип v6</h3>
+      <ul class="plain">
+        <li><span class="tag same">совпадает</span> Assets, Breakdown, Playlists (у нас Client Playlists), Team (у нас Project Team), Settings (у нас Production Setup).</li>
+        <li><span class="tag diff">иначе</span> Assemblies стоит на месте Sequences; Stats — один экран с разрезами вместо трёх пунктов статистики.</li>
+        <li><span class="tag ours">только у нас</span> Scope &amp; Bids — в Kitsu предпродакшена нет.</li>
+        <li><span class="tag none">нет у нас</span> News Feed проекта, Schedule проекта, Quotas, Budget, Concepts, Brief.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>6. Пары, которые легко спутать</h2>
+  <div class="grid2">
+    <div class="card"><h3>My Productions ↔ Productions</h3><p class="muted">My Productions — личная страница входа: открытые проекты, куда у меня есть доступ. Productions — управление всеми проектами студии: изменить, закрыть в архив, удалить, сводное состояние. Вторую видит только Studio Manager.</p></div>
+    <div class="card"><h3>News Feed в меню ↔ News Feed в проекте</h3><p class="muted">Одна и та же страница. Из проекта — изменения статусов этого проекта; из меню — по всем проектам студии, и только для Studio Manager и Production Manager.</p></div>
+    <div class="card"><h3>Main Schedule ↔ Team Schedule ↔ Schedule проекта</h3><p class="muted">Main Schedule — строка на проект, только смотреть, только Studio Manager. Team Schedule — строка на человека, задачи можно двигать и переназначать. Schedule проекта — даты и вехи одного проекта; задаются там.</p></div>
+    <div class="card"><h3>Timesheets ↔ запись времени</h3><p class="muted">Пункт Timesheets — сводная таблица: кто сколько записал по дням, неделям, месяцам. Само время человек пишет на My Tasks (ссылка Timelog в верхней панели), а не в этом пункте.</p></div>
+    <div class="card"><h3>Settings в ADMIN ↔ Settings проекта</h3><p class="muted">ADMIN — настройки всей платформы: логотип, название студии, часы в рабочем дне, общие предпочтения. Проект — параметры одного проекта и наборы справочников, которые он использует.</p></div>
+    <div class="card"><h3>Справочники в ADMIN ↔ в проекте</h3><p class="muted">В ADMIN лежит общая библиотека студии: здесь стадии, статусы и типы ассетов создают и удаляют. В настройках проекта из неё только выбирают нужное; создать новое на уровне проекта нельзя.</p></div>
+  </div>
+
+  <h2>7. Где прототип v6 расходится с Kitsu</h2>
+  <p class="sub">Это список для вашего решения: что подогнать под Kitsu, а что оставить своим.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>Состав левого меню</h3>
+      <ul class="plain">
+        <li><span class="tag ours">только у нас</span> <b>Clients</b>, <b>Permissions</b>, <b>Discord Bot</b>. В Kitsu клиентов как раздела нет; роли назначают на странице People; ближайшее к Discord Bot — пункт Bots и подключение чатов в Settings.</li>
+        <li><span class="tag diff">иначе</span> <b>Settings &amp; Logs</b> у нас один пункт, в Kitsu — два: Settings и Logs.</li>
+        <li><span class="tag none">нет у нас</span> <b>All tasks</b> (задачи всех проектов одним списком), <b>Asset Library</b>, <b>Entity Chats</b>, <b>Studios</b>, <b>Salary Scale</b>, <b>Software Licenses</b>, <b>Hardware Items</b>, <b>Custom Actions</b>, <b>3D Backgrounds</b>, <b>Bots</b>.</li>
+        <li class="muted">Межпроектную библиотеку ассетов вы уже отклонили; чаты и ревью у нас в Discord.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Кто что видит</h3>
+      <ul class="plain">
+        <li><b>ADMIN.</b> В Kitsu блок видит только Studio Manager. У нас PM и Team Lead видят пять справочников только для чтения.</li>
+        <li><b>Productions и People.</b> В Kitsu — только Studio Manager. У нас их видят ещё PM и Team Lead.</li>
+        <li><b>Main Schedule.</b> В Kitsu — только Studio Manager. У нас — все лиды.</li>
+        <li><b>News Feed.</b> В Kitsu — Studio Manager и Production Manager. У нас — все, кроме подрядчика.</li>
+        <li><b>Vendor.</b> В Kitsu у него нет блока STUDIO, но есть My Productions. У нас наоборот: есть Timesheets, нет My Productions.</li>
+        <li><b>Роль в проекте.</b> В Kitsu человеку можно дать отдельную роль в конкретном проекте — это близко к вашей идее «должность в студии, роль в проекте».</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>8. Что не подтверждено</h2>
+  <div class="card">
+    <ul class="plain">
+      <li>Что лежит на страницах <b>Entity Chats</b> и <b>Entity Search</b>: в документации не описано, страницы в коде не разбирались.</li>
+      <li>Таблицы «пункт × роль» в документации нет. Видимость по ролям взята из кода бокового меню; я сверил её с исходным файлом сам, она совпадает.</li>
+      <li>Кто может <b>менять</b> данные на All tasks, Team Schedule и My Checks: серверная часть Kitsu не читалась.</li>
+      <li>Ваш снимок пункт в пункт совпадает с меню версии 0.18.0 (январь 2024) глазами Studio Manager. Это совпадение, а не установленный факт: с какой версии снят снимок, из источников узнать нельзя.</li>
+      <li>Документация прочитана не вся подряд: часть страниц — только поиском по словам.</li>
+    </ul>
+  </div>
+</main>
+
+<script>
+const ROLES = ['SM', 'PM', 'SUP', 'ART', 'VEN'];
+// shot: есть на снимке Founder; src: 'doc' — назван в списке меню документации, 'code' — только по коду.
+// proto: [вид, подпись, пояснение]; вид: same | diff | none | ours.
+const BLOCKS = [
+  { n: 2, title: 'WORKSPACE', note: 'Личное. Блок видят все, кроме Client.', items: [
+    { name: 'My Tasks', shot: 1, src: 'doc', roles: 'SM PM SUP ART VEN',
+      what: 'Мои назначенные задачи по всем проектам. Список с полями Production, Entity, Estimates &amp; Duration, Due Date, Status, Priority; фильтры и сортировка; виды Board (колонки по статусам) и Calendar. Здесь же человек записывает своё время.',
+      proto: ['same', 'совпадает', 'My Tasks у всех ролей. У нас сверху ещё карточка Daily / Sync.'] },
+    { name: 'My Checks', shot: 0, src: 'doc', roles: 'SM PM SUP',
+      what: 'Задачи, которые ждут проверки (статусы с признаком Is Feedback Request), по всем проектам, в пределах отделов человека. Кнопка «собрать плейлист из списка».',
+      rnote: 'В версии 0.18 пункт видел только Supervisor — поэтому его нет на снимке.',
+      proto: ['same', 'совпадает', 'Founder, PM, Team Lead, Squad Lead. Плейлиста из списка нет: ревью в Discord.'] },
+    { name: 'Entity Chats', shot: 0, src: 'code', roles: 'SM PM SUP ART VEN',
+      what: '<span class="unknown">Содержимое страницы в документации не описано.</span> По коду пункт есть; в модели данных — чат, привязанный к объекту, с участниками и сообщениями.',
+      proto: ['none', 'нет у нас', 'Обсуждения живут в тредах Discord.'] },
+    { name: 'My Productions', shot: 1, src: 'doc', roles: 'SM PM SUP ART VEN',
+      what: 'Страница выбора проекта: открытые проекты, к которым у меня есть доступ. Отсюда входят в проект и создают новый.',
+      rnote: 'Client попадает сюда по нажатию на логотип.',
+      proto: ['diff', 'иначе по ролям', 'У нас подрядчик этот пункт не видит.'] }
+  ] },
+  { n: 3, title: 'STUDIO', note: 'Вся студия поперёк проектов. У Vendor и Client блока нет.', items: [
+    { name: 'Productions', shot: 1, src: 'doc', roles: 'SM',
+      what: 'Все проекты студии для управления: изменить, закрыть в архив (статус Closed), удалить закрытый, посмотреть сводное состояние всех проектов (Load stats).',
+      proto: ['diff', 'иначе по ролям', 'У нас реестр видят Founder, PM, Team Lead; создают Founder и PM.'] },
+    { name: 'People', shot: 1, src: 'doc', roles: 'SM',
+      what: 'Все люди студии: создать учётную запись (имя, почта, отделы, роль, активен), изменить, импорт списком из CSV, вкладка неактивных. Здесь назначают роли и отделы.',
+      proto: ['diff', 'иначе по ролям', 'У нас плоский список видят Founder, PM, Team Lead; добавляет Founder. Роли у нас — отдельный пункт Permissions.'] },
+    { name: 'Timesheets', shot: 1, src: 'doc', roles: 'SM PM SUP ART',
+      what: 'Сводная таблица записанного времени: по дням, неделям, месяцам, годам; раскрытие до проекта, стадии и задачи; выгрузка в CSV. Время здесь смотрят, а не записывают.',
+      rnote: 'Artist видит только своё, Supervisor — свои отделы, вся студия — у Studio Manager.',
+      proto: ['diff', 'иначе по ролям', 'У нас пункт видит и подрядчик (своё). Оплачиваемое и SYNC раздельно.'] },
+    { name: 'Main Schedule', shot: 1, src: 'doc', roles: 'SM',
+      what: 'Все проекты на одной шкале: строка на проект с датами и вехами, раскрывается до стадий. Только просмотр — даты меняют в графике самого проекта.',
+      proto: ['diff', 'заглушка', 'У нас видят все лиды; экран — заглушка соседнего домена.'] },
+    { name: 'Team Schedule', shot: 1, src: 'doc', roles: 'SM PM SUP',
+      what: 'Загрузка людей: строка на человека, на ней его задачи. Отбор по отделу и человеку. Задачи можно двигать, менять длину, перетаскивать на другого человека.',
+      rnote: 'Supervisor видит людей своего отдела.',
+      proto: ['diff', 'заглушка', 'У нас только чтение, цифры приблизительные.'] },
+    { name: 'All tasks', shot: 0, src: 'doc', roles: 'SM PM SUP',
+      what: 'Задачи всех проектов одним списком. Фильтры: проект, статус, стадия, человек. Нажатие на строку открывает панель комментариев.',
+      proto: ['none', 'нет у нас', 'Ближайшее — Entity Search.'] },
+    { name: 'News Feed', shot: 1, src: 'doc', roles: 'SM PM',
+      what: 'Лента изменений статусов по всей студии. Отбор по периоду и человеку. Только чтение.',
+      rnote: 'Считается по общей роли человека, а не по роли в проекте.',
+      proto: ['diff', 'иначе по ролям', 'У нас ленту видят все, кроме подрядчика; лиды мини-команд и художники — только свои события.'] },
+    { name: 'Entity Search', shot: 1, src: 'doc', roles: 'SM PM SUP ART',
+      what: 'Страница полного поиска: результаты сверх первых четырёх из строки поиска и фильтры. <span class="unknown">Подробно в документации не описана.</span>',
+      rnote: 'Показан, только если на сервере настроен поисковый индекс.',
+      proto: ['same', 'совпадает', 'Поиск в пределах видимости роли.'] },
+    { name: 'Asset Library', shot: 0, src: 'code', roles: 'SM PM SUP ART',
+      what: 'Общая библиотека ассетов студии для переиспользования между проектами. Импорт не копирует ассет, а ссылается на исходный. Импортируют Studio Manager и Production Manager.',
+      proto: ['none', 'нет у нас', 'Межпроектную библиотеку вы отклонили.'] },
+    { name: 'Пункты плагинов', shot: 0, src: 'code', roles: 'SM PM SUP ART VEN',
+      what: 'Если в Kitsu установлены расширения со своей страницей уровня студии, их пункты встают после блока STUDIO, перед ADMIN — отдельно, без заголовка.',
+      rnote: 'Условия по ролям в коде меню нет: показаны всем, у кого есть меню.',
+      proto: ['none', 'нет у нас', ''] }
+  ] },
+  { n: 4, title: 'ADMIN', note: 'Правила платформы. Весь блок видит и меняет только Studio Manager.', items: [
+    { name: 'Departments', shot: 1, src: 'doc', roles: 'SM', what: 'Отделы студии: название, цвет, архив. К отделу привязаны люди и стадии; от него зависят My Checks и права Supervisor. Вкладки привязки техники и лицензий.', proto: ['diff', 'чтение шире', 'У нас PM и Team Lead видят справочник без правки.'] },
+    { name: 'Studios', shot: 0, src: 'code', roles: 'SM', what: 'Студии-метки для работы на несколько площадок. Человека относят к студии в People; метка даёт фильтр в Team Schedule и All tasks.', proto: ['none', 'нет у нас', ''] },
+    { name: 'Task Types', shot: 1, src: 'doc', roles: 'SM', what: 'Стадии работы. Вкладки по виду объекта (asset, shot, sequence, episode, edit). У стадии: название, короткое название, нужна ли запись времени, отдел, цвет, порядок.', proto: ['diff', 'чтение шире', 'У нас есть ещё мягкий потолок часов и SYNC.'] },
+    { name: 'Task Status', shot: 1, src: 'code', roles: 'SM', what: 'Статусы задач с шестью признаками: Is Default, Is Done, Has Retake Value, Is Artist Allowed, Is Client Allowed, Is Feedback Request. В списке меню документации пункт пропущен, страница о нём есть.', proto: ['diff', 'чтение шире', 'У нас добавлен признак «прислано клиентом» (RCVD).'] },
+    { name: 'Asset Types', shot: 1, src: 'doc', roles: 'SM', what: 'Категории ассетов; у каждой свой набор стадий.', proto: ['diff', 'чтение шире', ''] },
+    { name: 'Salary Scale', shot: 0, src: 'code', roles: 'SM', what: 'Дневные ставки по умолчанию: отдел × должность × уровень. Подставляются в бюджет проекта.', proto: ['none', 'нет у нас', 'Деньги — соседний домен, видит только Founder.'] },
+    { name: 'Software Licenses', shot: 0, src: 'code', roles: 'SM', what: 'Учёт лицензий на программы: версия, стоимость в месяц, сколько всего и сколько свободно.', proto: ['none', 'нет у нас', ''] },
+    { name: 'Hardware Items', shot: 0, src: 'code', roles: 'SM', what: 'Учёт оборудования: стоимость в месяц, сколько всего и сколько свободно.', proto: ['none', 'нет у нас', ''] },
+    { name: 'Custom Actions', shot: 1, src: 'doc', roles: 'SM', what: 'Свои действия: отправить данные о выбранных объектах во внешнюю программу студии по адресу.', proto: ['none', 'нет у нас', 'На этом месте у нас Templates.'] },
+    { name: 'Automations', shot: 1, src: 'doc', roles: 'SM', what: 'Правила, которые сами меняют статус: «стадия A в статусе X → стадия B в статус Y» или признак Ready For; можно копировать последнее превью. В проект правила добавляют отдельно.', proto: ['diff', 'чтение шире', 'У нас правила без Ready For.'] },
+    { name: 'Templates', shot: 0, src: 'code', roles: 'SM', what: 'Шаблоны проектов: набор стадий, статусов, типов ассетов, автоматизаций и настроек, с которого создают новый проект. Данных проекта в шаблоне нет.', proto: ['same', 'совпадает', 'У нас ещё шаблоны скоупа.'] },
+    { name: '3D Backgrounds', shot: 1, src: 'doc', roles: 'SM', what: 'Библиотека HDR-фонов для просмотра 3D-моделей на ревью.', proto: ['none', 'нет у нас', 'На этом месте у нас Discord Bot.'] },
+    { name: 'Bots', shot: 0, src: 'doc', roles: 'SM', what: 'Учётные записи для программ: имя, срок действия, отделы, роль; при создании выдаётся ключ доступа.', proto: ['diff', 'иначе', 'У нас один пункт Discord Bot: категории, форумы, синхронизация превью.'] },
+    { name: 'Settings', shot: 1, src: 'doc', roles: 'SM', what: 'Настройки всей платформы: логотип и название студии, часы в рабочем дне, общие предпочтения, подключение чатов.', proto: ['diff', 'иначе', 'У нас Settings и Logs — один пункт.'] },
+    { name: 'Logs', shot: 1, src: 'doc', roles: 'SM', what: 'Журналы: все обращения к серверу, входы в систему, состояние обработки файлов превью.', proto: ['diff', 'иначе', 'У нас журнал действий внутри Settings &amp; Logs.'] }
+  ] }
+];
+
+const PROJECT_NAV = [
+  { cap: 'Часть 1 · сущности', items: [['Assets', 'нет в Only shots'], ['Shots', 'нет в Only assets'], ['Sequences', 'нет в Only assets'], ['Edits', 'если есть стадии монтажа'], ['Episodes', 'только TV Show']] },
+  { cap: 'Часть 2 · производство', items: [['Concepts', 'всегда'], ['Breakdown', 'нет в Only shots'], ['Playlists', 'всегда'], ['News Feed', 'всегда']] },
+  { cap: 'Часть 3 · статистика', items: [['Sequence Stats', 'нет в Only assets'], ['Episode Stats', 'только TV Show'], ['Asset Type Stats', 'нет в Only shots']] },
+  { cap: 'Часть 4 · команда и план', items: [['Schedule', 'всегда'], ['Quotas', 'нет в Only assets'], ['Budget', 'только Studio Manager'], ['Team', 'всегда'], ['плагины проекта', 'если установлены']] },
+  { cap: 'Часть 5 · настройки', items: [['Settings', 'менеджер проекта и Studio Manager'], ['Brief', 'остальным вместо Settings']] }
+];
+
+const rolesHtml = (list) => ROLES.map((r) => `<span class="tag r ${list.split(' ').includes(r) ? '' : 'off'}">${r}</span>`).join('');
+document.getElementById('blocks').innerHTML = BLOCKS.map((b) => `
+  <h2>${b.n}. ${b.title}</h2>
+  <p class="sub">${b.note}</p>
+  <table>
+    <thead><tr><th>Пункт</th><th>Что в нём лежит</th><th>Кто видит</th><th>В прототипе v6</th></tr></thead>
+    <tbody>${b.items.map((i) => `
+      <tr>
+        <td class="name"><div class="n">${i.name}</div><div class="marks"><span class="tag ${i.shot ? 'shot' : 'later'}">${i.shot ? 'на снимке' : 'нет на снимке'}</span><span class="tag ${i.src}">${i.src === 'doc' ? 'док' : 'код'}</span></div></td>
+        <td class="what">${i.what}</td>
+        <td class="roles"><div class="rs">${rolesHtml(i.roles)}</div>${i.rnote ? `<div class="note">${i.rnote}</div>` : ''}</td>
+        <td class="proto"><span class="tag ${i.proto[0]}">${i.proto[1]}</span>${i.proto[2] ? `<div class="txt">${i.proto[2]}</div>` : ''}</td>
+      </tr>`).join('')}
+    </tbody>
+  </table>`).join('');
+document.getElementById('project-nav').innerHTML = PROJECT_NAV.map((p) => `
+  <div class="part"><div class="cap">${p.cap}</div>${p.items.map((i) => `<div class="it"><b>${i[0]}</b><span class="c">${i[1]}</span></div>`).join('')}</div>`).join('');
+</script>
+</body>
+</html>
