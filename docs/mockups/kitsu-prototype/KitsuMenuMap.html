@@ -103,6 +103,15 @@ ul.plain li { margin-bottom: 4px; }
     <span class="item"><span class="tag doc">док</span> пункт назван в списке меню документации</span>
     <span class="item"><span class="tag code">код</span> в списке меню документации нет, взято из кода</span>
   </div>
+  <div class="legend">
+    <span class="item"><b>Как сравнивать роли</b> (сопоставление сделано для этой схемы, в Kitsu его нет):</span>
+    <span class="item">Founder ≈ Studio Manager</span>
+    <span class="item">PM ≈ Production Manager</span>
+    <span class="item">Team Lead и Squad Lead ≈ Supervisor</span>
+    <span class="item">Artist ≈ Artist</span>
+    <span class="item">Vendor ≈ Vendor</span>
+    <span class="item">роли Client в прототипе нет</span>
+  </div>
 
   <div id="blocks"></div>
 
@@ -145,9 +154,9 @@ ul.plain li { margin-bottom: 4px; }
     <div class="card">
       <h3>Состав левого меню</h3>
       <ul class="plain">
-        <li><span class="tag ours">только у нас</span> <b>Clients</b>, <b>Permissions</b>, <b>Discord Bot</b>. В Kitsu клиентов как раздела нет; роли назначают на странице People; ближайшее к Discord Bot — пункт Bots и подключение чатов в Settings.</li>
-        <li><span class="tag diff">иначе</span> <b>Settings &amp; Logs</b> у нас один пункт, в Kitsu — два: Settings и Logs.</li>
-        <li><span class="tag none">нет у нас</span> <b>All tasks</b> (задачи всех проектов одним списком), <b>Asset Library</b>, <b>Entity Chats</b>, <b>Studios</b>, <b>Salary Scale</b>, <b>Software Licenses</b>, <b>Hardware Items</b>, <b>Custom Actions</b>, <b>3D Backgrounds</b>, <b>Bots</b>.</li>
+        <li><span class="tag ours">только у нас</span> <b>Clients</b>, <b>Permissions</b>. В Kitsu клиентов как раздела нет; роли назначают на странице People.</li>
+        <li><span class="tag diff">иначе</span> <b>Settings &amp; Logs</b> у нас один пункт, в Kitsu — два: Settings и Logs. <b>Bots</b> в Kitsu — учётные записи для любых программ; у нас на этом месте один <b>Discord Bot</b>.</li>
+        <li><span class="tag none">нет у нас</span> <b>All tasks</b> (задачи всех проектов одним списком), <b>Asset Library</b>, <b>Entity Chats</b>, <b>Studios</b>, <b>Salary Scale</b>, <b>Software Licenses</b>, <b>Hardware Items</b>, <b>Custom Actions</b>, <b>3D Backgrounds</b>.</li>
         <li class="muted">Межпроектную библиотеку ассетов вы уже отклонили; чаты и ревью у нас в Discord.</li>
       </ul>
     </div>
@@ -168,7 +177,7 @@ ul.plain li { margin-bottom: 4px; }
   <div class="card">
     <ul class="plain">
       <li>Что лежит на страницах <b>Entity Chats</b> и <b>Entity Search</b>: в документации не описано, страницы в коде не разбирались.</li>
-      <li>Таблицы «пункт × роль» в документации нет. Видимость по ролям взята из кода бокового меню; я сверил её с исходным файлом сам, она совпадает.</li>
+      <li>Таблицы «пункт × роль» в документации нет. Видимость по ролям и состав списка разделов проекта взяты из кода (боковое меню, верхняя панель, определение ролей) и перепроверены по этим трём файлам вторым чтением.</li>
       <li>Кто может <b>менять</b> данные на All tasks, Team Schedule и My Checks: серверная часть Kitsu не читалась.</li>
       <li>Ваш снимок пункт в пункт совпадает с меню версии 0.18.0 (январь 2024) глазами Studio Manager. Это совпадение, а не установленный факт: с какой версии снят снимок, из источников узнать нельзя.</li>
       <li>Документация прочитана не вся подряд: часть страниц — только поиском по словам.</li>
