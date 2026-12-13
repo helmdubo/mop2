@@ -907,16 +907,16 @@ let EVENTS = [
       },
       moves: [{ at: 10, sq: 'sq-alpha', text: 'Floor 1 · lod00: left 14h → 22h (Mira Castell)' }],
       history: [
-        { at: 2, who: 'Petra Novak', what: 'Created', from: '', to: 'promised Dec 15 · deadline Dec 23', reason: 'Client asked for a downtown test build', sq: null },
-        { at: 7, who: 'Petra Novak', what: 'Composition', from: '', to: 'added Grounds · ref/blockout', reason: 'Client wants the grounds in the test build', sq: 'sq-alpha' },
-        { at: 8, who: 'Petra Novak', what: 'Promised date', from: 'Dec 15', to: 'Dec 16', reason: 'Client moved the test build review by one day', sq: null }
+        { at: 2, who: 'Viktor Korr', what: 'Created', from: '', to: 'promised Dec 15 · deadline Dec 23', reason: 'Client asked for a downtown test build', sq: null },
+        { at: 7, who: 'Viktor Korr', what: 'Composition', from: '', to: 'added Grounds · ref/blockout', reason: 'Client wants the grounds in the test build', sq: 'sq-alpha' },
+        { at: 8, who: 'Viktor Korr', what: 'Promised date', from: 'Dec 15', to: 'Dec 16', reason: 'Client moved the test build review by one day', sq: null }
       ] },
     { id: 'sl-2', name: 'Rail yard blockout pass', promised: 22, deadline: null, yesterday: null, delivered: null,
       items: [it('asset', 'signal-box', 'lod00'), it('asset', 'depot-roof', 'Composite / Integration'), it('assembly', 'asm-depot', 'Assembly Composite')],
       squads: { 'sq-bravo': { reserve: 0, accepted: false } },
       assign: {},
       moves: [],
-      history: [{ at: 8, who: 'Petra Novak', what: 'Created', from: '', to: 'promised Dec 22 · no deadline', reason: 'Client review of the rail yard', sq: null }] }
+      history: [{ at: 8, who: 'Viktor Korr', what: 'Created', from: '', to: 'promised Dec 22 · no deadline', reason: 'Client review of the rail yard', sq: null }] }
   ];
   PRODUCTIONS[1].data.slices = [
     { id: 'sl-3', name: 'Field Hospital first pass', promised: 17, deadline: 22, yesterday: 11, delivered: null,
@@ -924,7 +924,7 @@ let EVENTS = [
       squads: { 'sq-trench': { reserve: 4, accepted: true } },
       assign: { 'sq-trench': { 'Rhea Lind': [6, 0, 0], 'Dana Whitlow': [4, 0, 0], 'Nikita Sorin': [4, 4, 0] } },
       moves: [],
-      history: [{ at: 7, who: 'Petra Novak', what: 'Created', from: '', to: 'promised Dec 17 · deadline Dec 22', reason: 'First pass for the client art review', sq: null }] }
+      history: [{ at: 7, who: 'Viktor Korr', what: 'Created', from: '', to: 'promised Dec 17 · deadline Dec 22', reason: 'First pass for the client art review', sq: null }] }
   ];
   PRODUCTIONS.forEach((p) => { if (!p.data.slices) p.data.slices = []; });
 })();
@@ -2956,13 +2956,15 @@ function sliceState(sl, fc) {
 const nTasksNoLeft = (n) => `${n} task${n === 1 ? '' : 's'} without left`;
 const signD = (n) => (n > 0 ? `+${n} d` : (n < 0 ? `-${-n} d` : '±0 d'));
 const fcText = (date, rem) => (date != null ? dLabelW(date) : `${hh(rem)} h left · date not determined`);
-// Rights inside the screen (the screen itself is ACCESS.slices)
-const canSliceNew = () => canEditView('slices') && MGMT.includes(ui.role);
-const canSlicePromised = () => canEditView('slices') && MGMT.includes(ui.role);
+// Rights inside the screen (the screen itself is ACCESS.slices). They follow the access table of the product brief:
+// Team Lead - composition, promised date, squad acceptance; PM - deadline and client acceptance; Squad Lead - reserve and assignments of his squad.
+// Founder is the studio admin of this mockup and can do all of it.
+const canSliceNew = () => canEditView('slices') && ['founder', 'team_lead'].includes(ui.role);
+const canSlicePromised = () => canEditView('slices') && ['founder', 'team_lead'].includes(ui.role);
 const canSliceDeadline = () => canEditView('slices') && ['founder', 'pm'].includes(ui.role);
 const canSliceDeliver = () => canEditView('slices') && ['founder', 'pm'].includes(ui.role);
-const canSliceCompose = () => canEditView('slices');
-const canSliceSquadEdit = (prod, sqId) => canEditView('slices') && (['founder', 'pm'].includes(ui.role) || isSquadLeadOf(prod, sqId));
+const canSliceCompose = () => canEditView('slices') && ['founder', 'team_lead'].includes(ui.role);
+const canSliceSquadEdit = (prod, sqId) => canEditView('slices') && (ui.role === 'founder' || isSquadLeadOf(prod, sqId));
 const canSliceAccept = () => canEditView('slices') && ['founder', 'team_lead'].includes(ui.role);
 // Squad keys: objects without a squad are grouped under null; inputs carry them as an empty string.
 const sqArg = (v) => (v === '' || v == null || v === 'null' ? null : v);
@@ -2975,7 +2977,7 @@ function squadPeople(prod, sl, sqId) {
 function sliceHist(sl, what, from, to, reason, sq) { sl.history.push({ at: TODAY_D, who: curRole().name, what, from, to, reason, sq: sq || null }); }
 
 function createSlice(prod, spec) {
-  if (!prod || !canSliceNew()) return 'Only Founder, PM and Team Lead create slices';
+  if (!prod || !canSliceNew()) return 'Only Team Lead and Founder create slices';
   const name = String(spec.name || '').trim();
   const reason = String(spec.reason || '').trim();
   const promised = Number(spec.promised);
@@ -2992,7 +2994,7 @@ function createSlice(prod, spec) {
   return '';
 }
 function changePromised(prod, sl, d, reason) {
-  if (!sl || !canSlicePromised() || sl.delivered) return 'Only Founder, PM and Team Lead change the promised date';
+  if (!sl || !canSlicePromised() || sl.delivered) return 'Only Team Lead and Founder change the promised date';
   const nd = Number(d);
   const rs = String(reason || '').trim();
   if (!(nd > 0)) return 'Pick a date';
@@ -3024,7 +3026,7 @@ function changeDeadline(prod, sl, d, reason) {
 }
 // keys: 'kind|id|stage' picked within the role's visible scope. Items outside that scope are kept as they are.
 function editComposition(prod, sl, keys, reason) {
-  if (!sl || !canSliceCompose() || sl.delivered) return 'Not allowed';
+  if (!sl || !canSliceCompose() || sl.delivered) return 'Only Team Lead and Founder change the composition';
   const rs = String(reason || '').trim();
   if (!rs) return 'Enter a reason';
   const visKey = new Set([...visibleAsmsIn(prod).map((e) => 'assembly|' + e.id), ...visibleAssetsIn(prod).map((e) => 'asset|' + e.id)]);
@@ -3109,7 +3111,7 @@ function viewSlices() {
   if (!list.length) {
     return head + `<div class="empty-box"><b>${PN()} has no slices${full ? '' : ' with your squad'} yet.</b>
       <span class="muted">Create a slice, set the promised date, then pick object stages with Edit composition.</span>
-      <div class="row">${canSliceNew() ? '<button class="btn primary" data-sl-open="new">+ New slice</button>' : '<span class="muted">Founder, PM and Team Lead create slices.</span>'}</div></div>`;
+      <div class="row">${canSliceNew() ? '<button class="btn primary" data-sl-open="new">+ New slice</button>' : '<span class="muted">Team Lead and Founder create slices.</span>'}</div></div>`;
   }
   const sl = list.find((s) => s.id === ui.sliceId) || list[0];
   ui.sliceId = sl.id;
@@ -3211,7 +3213,7 @@ function viewSlices() {
         ${sl.delivered ? stat('accent', 'Delivered', dLabelW(sl.delivered.at), esc(sl.delivered.ref))
           : stat(st.cls === 'ok' ? 'accent' : (st.cls === 'danger' ? 'danger' : 'warn'), 'Forecast date', fc.date != null ? dLabelW(fc.date) : 'not determined', fc.date != null ? (fc.noLeft ? nTasksNoLeft(fc.noLeft) : '') : `${hh(fc.rem)} h left · date not determined${fc.noLeft ? ` · ${nTasksNoLeft(fc.noLeft)}` : ''}`)}
         ${stat(dPromised > 0 ? 'warn' : '', 'vs promised', dPromised == null ? '—' : signD(dPromised))}
-        ${stat('', 'since yesterday', dYesterday == null ? '—' : signD(dYesterday), sl.yesterday != null ? `yesterday: ${dLabel(sl.yesterday)}` : 'no snapshot yet')}
+        ${stat('', 'since yesterday', dYesterday == null ? '—' : signD(dYesterday), sl.yesterday != null ? `forecast was ${dLabel(sl.yesterday)}` : 'no snapshot yet')}
         ${stat(oldest && leftStale(oldest.t) ? 'warn' : '', 'Oldest left', oldest ? dLabel(oldest.t.leftAt) : '—', oldest ? `${esc(oldest.ent.name)} · ${esc(oldest.stage)}` : '')}
       </div>
       ${st.label === 'Past deadline' ? `<div class="callout danger"><span><b>Problem:</b> the forecast ${dLabelW(fc.date)} is after the deadline ${dLabelW(sl.deadline)}. The slice stays a problem until it is fixed by composition, assignments or the deadline.</span></div>` : ''}
