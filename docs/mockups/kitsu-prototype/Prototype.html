@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MOP2 — Kitsu v6</title>
+<title>MOP2 — Kitsu v6+</title>
 <style>
 /* ==================== PHOSPHOR DESIGN SYSTEM ==================== */
 :root {
@@ -321,6 +321,12 @@ input.num-inp { width: 68px; text-align: right; }
 
 /* ==================== v6 ADDITIONS ==================== */
 .app-title { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; white-space: nowrap; }
+/* narrow screens: lamps keep one line; the caption and the scope pill give way first */
+.topbar-left .app-title { min-width: 0; flex-shrink: 4; overflow: hidden; text-overflow: ellipsis; }
+#topbar-quick { flex-shrink: 0; }
+#topbar-quick .sf-chip { white-space: nowrap; flex-shrink: 0; }
+#topbar-scope-pill { min-width: 0; flex-shrink: 2; display: inline-flex; }
+#topbar-scope-pill .tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(10, 14, 12, 0.7); z-index: 90; display: none; align-items: flex-start; justify-content: center; padding-top: 6vh; }
 .modal-backdrop.open { display: flex; }
 .modal-panel { width: 560px; max-width: 96vw; max-height: 86vh; background: var(--surface); border: 1px solid var(--accent); box-shadow: 0 18px 50px rgba(0,0,0,0.7); display: flex; flex-direction: column; overflow: hidden; }
@@ -362,7 +368,7 @@ textarea.field { height: 130px; padding: 6px 8px; resize: vertical; line-height:
   <header class="topbar">
     <div class="topbar-left">
       <button class="menu-toggle" id="btn-toggle-sidebar" title="Show or hide the studio menu (Workspace / Studio / Admin)">≡ MOP2</button>
-      <span class="app-title" title="Interactive mockup. All data is invented and lives only in this tab">MOP2 — Kitsu v6</span>
+      <span class="app-title" title="Interactive mockup. All data is invented and lives only in this tab">MOP2 — Kitsu v6+</span>
       <span class="sep">|</span>
 
       <!-- Production (game) switcher -->
@@ -460,6 +466,7 @@ let ACCESS = {
   adm_settings:    { area: 'admin',  grp: 'Admin',     label: 'Settings & Logs', see: ['founder'], edit: ['founder'] },
   assemblies:      { area: 'game',   grp: 'Tracking',  label: 'Assemblies',     see: [...STAFF], edit: [...LEADS] },
   assets:          { area: 'game',   grp: 'Tracking',  label: 'Assets',         see: [...STAFF], edit: [...LEADS] },
+  slices:          { area: 'game',   grp: 'Tracking',  label: 'Slices',         see: [...LEADS], edit: [...LEADS] },
   scope_bids:      { area: 'game',   grp: 'Pre-production', label: 'Scope & Bids (Staging)', see: [...MGMT], edit: [...MGMT] },
   project_team:    { area: 'game',   grp: 'Team',  label: 'Project Team',   see: [...STAFF], edit: [...MGMT] },
   breakdown:       { area: 'game',   grp: 'Team',  label: 'Breakdown',      see: [...STAFF], edit: [...LEADS] },
@@ -584,7 +591,10 @@ let STATUSES = [
 const RETAKE_REASONS = ['Missed check', 'Task setup', 'Development'];
 
 const T = (status, who, est, logged, extra) => Object.assign({
-  status, who: who || '', est: est ?? 0, logged: logged ?? 0, retakes: 0, retakeReasons: [], origin: 'from_scratch', history: [], ready: false
+  status, who: who || '', est: est ?? 0, logged: logged ?? 0, retakes: 0, retakeReasons: [], origin: 'from_scratch', history: [], ready: false,
+  // v6+: hours left (null = not given), the demo day it was given (day of Dec 2026), a "given before the last entry" flag,
+  // uncertainty answers (null = not assessed) and the "show after N logged hours" promise ({ from, at, target }).
+  left: null, leftAt: null, leftStale: false, unc: null, complexity: null, showPromise: null
 }, extra || {});
 
 let ASSEMBLIES = [
@@ -775,7 +785,7 @@ let PRODUCTIONS = [
   { id: 'cloud', name: 'Cloudbreak',    clientId: 'cl-2', status: 'Pre-production', archived: false, forum: '#cloudbreak', s3: 'cb', syncPct: 10, template: 'Props Light', started: 'Dec 2026', data: CLOUD_DATA }
 ];
 PRODUCTIONS.forEach((p) => {
-  Object.assign(p.data, Object.assign({ savedFilters: [], playlists: [], ttEnabled: {}, stEnabled: {}, assetTypes: ASSET_TYPES.map((a) => a.id) }, p.data));
+  Object.assign(p.data, Object.assign({ savedFilters: [], playlists: [], ttEnabled: {}, stEnabled: {}, assetTypes: ASSET_TYPES.map((a) => a.id), slices: [] }, p.data));
 });
 PRODUCTIONS[0].data.savedFilters = [
   { id: 'sf-1', name: 'Alpha · lod00 in review', state: { fZone: 'all', fAsm: 'all', fSquad: 'sq-alpha', fType: 'all', fScope: 'all', fSearch: 'lod00=WFA' } },
@@ -851,6 +861,74 @@ let EVENTS = [
   { at: 'Dec 7 09:30', prodId: 'ashen', squadId: null, who: 'Petra Novak', text: 'Package "Package #01 — AmericanBuildings Core" promoted to production', kind: 'promote' }
 ];
 
+// ==================== 3b. v6+ INVENTED DATA: HOURS LEFT, UNCERTAINTY, SHOW PROMISES, SLICES ====================
+(function seedV6Plus() {
+  const task = (prodId, kind, id, stage) => {
+    const p = PRODUCTIONS.find((x) => x.id === prodId);
+    const e = (kind === 'assembly' ? p.data.assemblies : p.data.assets).find((x) => x.id === id);
+    return e.tasks[stage];
+  };
+  const set = (prodId, kind, id, stage, fields) => Object.assign(task(prodId, kind, id, stage), fields);
+  // Same rule as cxFromAnswers below (0 "no" → low, 1 → medium, 2-3 → high); inlined because this block runs before section 5a.
+  const unc = (brief, client, pipeline) => {
+    const no = [brief, client, pipeline].filter((x) => x === false).length;
+    return { unc: { brief, client, pipeline }, complexity: no === 0 ? 'low' : (no === 1 ? 'medium' : 'high') };
+  };
+  // Ashen Harbor: hours left (leftAt = day of December)
+  set('ashen', 'asset', 'facade', 'lod00', { left: 16, leftAt: 9, showPromise: { from: 26, at: 34, target: 'Roof parapet and cornice pass' } });   // out of corridor: 46h vs 36h, not assessed
+  set('ashen', 'asset', 'floor1', 'lod00', Object.assign({ left: 22, leftAt: 10, showPromise: { from: 30, at: 36, target: 'Floor 1 walls and stair core', reminded: true } }, unc(false, false, true)));   // High: 60h vs 44h stays inside ±50%
+  set('ashen', 'asset', 'entrance', 'lod00', unc(true, false, true));   // Medium: WFA at 21h of 28h stays inside ±30%
+  set('ashen', 'asset', 'vault', 'lod00', unc(true, true, true));       // Low, assessed
+  set('ashen', 'asset', 'grounds', 'ref/blockout', { left: 6, leftAt: 3 });   // stale: given Dec 3
+  set('ashen', 'asset', 'teller-set', 'lod00', { left: 8, leftAt: 9 });
+  set('ashen', 'asset', 'kiosk', 'lods/cls', { left: 4, leftAt: 9 });
+  set('ashen', 'asset', 'signal-box', 'lod00', { left: 12, leftAt: 4 });     // stale: given Dec 4
+  set('ashen', 'assembly', 'asm-depot', 'Brief & Layout', { left: 8, leftAt: 9 });
+  // Iron Meridian
+  set('iron', 'assembly', 'im-hosp', 'Brief & Layout', { left: 6, leftAt: 8 });
+  set('iron', 'asset', 'im-stretch', 'ref/blockout', { left: 2, leftAt: 9 });
+  // Every show remembers the logged hours at that moment; rev-2 closed a promise on time.
+  const shownAt = { 'rev-1': 12, 'rev-2': 21, 'rev-3': 18, 'rev-4': 10, 'rev-5': 2 };
+  REVISIONS.forEach((rv) => { rv.shownAt = shownAt[rv.id] ?? null; });
+  REVISIONS.find((rv) => rv.id === 'rev-2').promise = { by: 22, result: 'on time' };
+  EVENTS.unshift({ at: 'Dec 10 09:15', prodId: 'ashen', squadId: 'sq-alpha', who: 'MOP2 Bot', text: 'Bot: show reminder for Floor 1 · lod00', kind: 'bot' });
+
+  // Slices: a list of object stages with a promised date and an optional deadline. Squad rows are computed from the slice tasks;
+  // only the lead reserve, the Team Lead acceptance and weekly assignments are stored per squad.
+  const it = (kind, id, stage) => ({ kind, id, stage });
+  PRODUCTIONS[0].data.slices = [
+    { id: 'sl-1', name: 'Downtown test build', promised: 16, deadline: 23, yesterday: 17, delivered: null,
+      items: [it('asset', 'facade', 'lod00'), it('asset', 'entrance', 'lod00'), it('asset', 'floor1', 'lod00'), it('asset', 'grounds', 'ref/blockout'), it('asset', 'vault', 'lod00'),
+        it('assembly', 'asm-depot', 'Brief & Layout'), it('asset', 'depot-roof', 'lods/cls')],
+      squads: { 'sq-alpha': { reserve: 8, accepted: false }, 'sq-bravo': { reserve: 4, accepted: true } },
+      assign: {
+        'sq-alpha': { 'Mira Castell': [8, 24, 8], 'Ilya Brandt': [4, 12, 0], 'Jonas Hale': [2, 4, 0] },
+        'sq-bravo': { 'Rhea Lind': [4, 6, 0], 'Dana Whitlow': [4, 4, 0] }
+      },
+      moves: [{ at: 10, sq: 'sq-alpha', text: 'Floor 1 · lod00: left 14h → 22h (Mira Castell)' }],
+      history: [
+        { at: 2, who: 'Petra Novak', what: 'Created', from: '', to: 'promised Dec 15 · deadline Dec 23', reason: 'Client asked for a downtown test build', sq: null },
+        { at: 7, who: 'Petra Novak', what: 'Composition', from: '', to: 'added Grounds · ref/blockout', reason: 'Client wants the grounds in the test build', sq: 'sq-alpha' },
+        { at: 8, who: 'Petra Novak', what: 'Promised date', from: 'Dec 15', to: 'Dec 16', reason: 'Client moved the test build review by one day', sq: null }
+      ] },
+    { id: 'sl-2', name: 'Rail yard blockout pass', promised: 22, deadline: null, yesterday: null, delivered: null,
+      items: [it('asset', 'signal-box', 'lod00'), it('asset', 'depot-roof', 'Composite / Integration'), it('assembly', 'asm-depot', 'Assembly Composite')],
+      squads: { 'sq-bravo': { reserve: 0, accepted: false } },
+      assign: {},
+      moves: [],
+      history: [{ at: 8, who: 'Petra Novak', what: 'Created', from: '', to: 'promised Dec 22 · no deadline', reason: 'Client review of the rail yard', sq: null }] }
+  ];
+  PRODUCTIONS[1].data.slices = [
+    { id: 'sl-3', name: 'Field Hospital first pass', promised: 17, deadline: 22, yesterday: 11, delivered: null,
+      items: [it('assembly', 'im-hosp', 'Brief & Layout'), it('asset', 'im-tent', 'lod00'), it('asset', 'im-stretch', 'ref/blockout')],
+      squads: { 'sq-trench': { reserve: 4, accepted: true } },
+      assign: { 'sq-trench': { 'Rhea Lind': [6, 0, 0], 'Dana Whitlow': [4, 0, 0], 'Nikita Sorin': [4, 4, 0] } },
+      moves: [],
+      history: [{ at: 7, who: 'Petra Novak', what: 'Created', from: '', to: 'promised Dec 17 · deadline Dec 22', reason: 'First pass for the client art review', sq: null }] }
+  ];
+  PRODUCTIONS.forEach((p) => { if (!p.data.slices) p.data.slices = []; });
+})();
+
 // ==================== 4. UI STATE ====================
 let ui = {
   role: 'founder',
@@ -891,6 +969,10 @@ let ui = {
   // Other
   statsSlice: 'zone',
   checksSelKey: null,
+  // v6+: Slices screen and the Assets slice filter
+  sliceId: null,
+  fSlice: 'all',
+  slPending: null,
   drawer: { open: false, kind: null, id: null, stage: null, tab: 'task' }
 };
 
@@ -904,6 +986,64 @@ const squadName = (id) => getSquad(id)?.name || '—';
 const taskCap = (st) => TASK_TYPES.find((x) => x.id === st)?.cap || 80;
 const taskDept = (st) => TASK_TYPES.find((x) => x.id === st)?.dept || 'Environment 3D';
 const needsEst = (t) => (!t.est || t.est <= 0) && t.status !== 'RCVD' && t.status !== 'DONE';
+
+// ==================== 5a. v6+: HOURS LEFT, FORECAST, CORRIDOR, SHOW PROMISE ====================
+// Demo calendar: days of December 2026. Mon Dec 7 starts the demo week, today is Thu Dec 10 (TODAY / WEEK_DATES below).
+const TODAY_D = 10;
+const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const dow = (d) => ((d - 7) % 7 + 7) % 7;
+const isWorkday = (d) => dow(d) < 5;
+const dLabel = (d) => (d == null ? '—' : `Dec ${d}`);
+const dLabelW = (d) => (d == null ? '—' : `${DOW[dow(d)]} Dec ${d}`);
+function workdaysBetween(a, b) { let n = 0; for (let d = a + 1; d <= b; d++) if (isWorkday(d)) n++; return n; }
+const hh = (n) => String(Math.round((Number(n) || 0) * 100) / 100);
+const STALE_WORKDAYS = 3;
+const ZERO_LEFT = ['WFA', 'CRV', 'DONE', 'RCVD'];   // left is 0 by rule
+const IN_WORK = ['WIP', 'RTK'];                     // left must be given by a person
+// Effective hours left: rules first, then what a person gave.
+function leftOf(t) {
+  if (ZERO_LEFT.includes(t.status)) return 0;
+  if (!(t.est > 0)) return null;
+  if (t.status === 'TODO' && t.left == null) return t.est;   // not started: left equals the estimate
+  return t.left == null ? null : t.left;
+}
+const leftIsAuto = (t) => ZERO_LEFT.includes(t.status) || (t.status === 'TODO' && t.left == null && t.est > 0);
+function forecastOf(t) { const l = leftOf(t); return l == null ? null : (t.logged || 0) + l; }
+// Stale: a task in work whose left is missing, older than 3 working days, or not updated with the last time entry.
+function leftStale(t) {
+  if (!IN_WORK.includes(t.status)) return false;
+  return t.left == null || t.leftStale || t.leftAt == null || workdaysBetween(t.leftAt, TODAY_D) > STALE_WORKDAYS;
+}
+const STALE_HINT = 'Hours left are missing, older than 3 working days, or were not updated with the last time entry. In the product the Discord bot reminds the assignee.';
+// Complexity is uncertainty, not size. It sets how far the actual may drift from the estimate.
+const CX = { low: { label: 'Low', band: 0.2 }, medium: { label: 'Medium', band: 0.3 }, high: { label: 'High', band: 0.5 } };
+const UNC_Q = [['brief', 'Brief and reference are clear'], ['client', 'Does not depend on client answers'], ['pipeline', 'Pipeline is familiar to the squad']];
+function cxFromAnswers(u) { const no = UNC_Q.filter(([k]) => u[k] === false).length; return no === 0 ? 'low' : (no === 1 ? 'medium' : 'high'); }
+const bandOf = (t) => (CX[t.complexity] ? CX[t.complexity].band : 0.2);
+const bandTxt = (t) => `±${Math.round(bandOf(t) * 100)}%`;
+function corridorOf(t) {
+  if (!(t.est > 0)) return null;
+  const b = bandOf(t);
+  return { lo: Math.round(t.est * (1 - b)), hi: Math.round(t.est * (1 + b)) };
+}
+function outOfCorridor(t) {
+  if (t.status === 'DONE' || t.status === 'RCVD' || !(t.est > 0)) return false;
+  const f = forecastOf(t);
+  if (f == null) return false;
+  const b = bandOf(t);
+  return f > t.est * (1 + b) + 1e-9 || f < t.est * (1 - b) - 1e-9;
+}
+const pctTxt = (f, est) => { const p = Math.round(((f - est) / est) * 100); return `${p >= 0 ? '+' : ''}${p}%`; };
+const outTitle = (t) => `forecast ${hh(forecastOf(t))}h vs est ${hh(t.est)}h (${pctTxt(forecastOf(t), t.est)}, corridor ${bandTxt(t)})`;
+function cxLine(t) {
+  const c = corridorOf(t);
+  const lvl = CX[t.complexity] ? `${CX[t.complexity].label} · ${bandTxt(t)}` : 'not assessed (±20% used)';
+  return `${lvl} · ${c ? `corridor ${c.lo}–${c.hi}h` : 'corridor — (no estimate)'}`;
+}
+// "Show after N logged hours": { from: logged when promised, at: logged-hours threshold, target: what will be shown }.
+const showDue = (t) => Boolean(t.showPromise && !t.showPromise.closed && (t.logged || 0) >= t.showPromise.at);
+const SHOW_DUE_TAG = '<span class="tag warn" title="The promised show is due: logged hours reached the promise and nothing was shown since">SHOW DUE</span>';
+const staleTag = () => `<span class="tag warn" title="${esc(STALE_HINT)}">LEFT STALE</span>`;
 
 function toast(msg, isWarn) {
   const wrap = document.getElementById('toast-wrap');
@@ -925,9 +1065,11 @@ function loadProduction(id) {
   resetFilters();
   ui.detailAsmId = null; ui.bdAsmId = null; ui.plSel.clear(); ui.bulkKeys.clear();
   ui.tbSelectedCards.clear(); ui.tbConnectFrom = null;
+  ui.sliceId = null; ui.slPending = null;
 }
 function resetFilters() {
   ui.fZone = 'all'; ui.fAsm = 'all'; ui.fSquad = 'all'; ui.fType = 'all'; ui.fScope = 'all'; ui.fSearch = ''; ui.asmSearch = '';
+  ui.fSlice = 'all';
 }
 const memberOf = (prod, empId) => prod.data.teamGraph.cards.some((c) => c.empId === empId);
 // Games available to a role: Founder / PM / Team Lead see all live studio games; others only games where they are in Project Team.
@@ -1092,6 +1234,8 @@ function setTaskStatus(ctx, code, reason) {
   if (from === code) return false;
   t.status = code;
   t.ready = false;
+  // v6+ hours left: WFA / CRV / DONE / RCVD mean 0 left (see leftOf); a retake or a return to work needs a new number from a person.
+  if (code === 'RTK' || (['TODO', 'WIP'].includes(code) && ZERO_LEFT.includes(from))) { t.left = null; t.leftAt = null; t.leftStale = false; }
   if (code === 'RCVD') { t.logged = 0; t.est = 0; t.who = 'Client supplied'; }
   if (code === 'RTK') { t.retakes++; t.retakeReasons.push(reason); }
   t.history.push({ at: nowStamp(), by: curRole().name, from, to: code, reason: reason || '' });
@@ -1140,6 +1284,92 @@ function logTime(ctx, hours) {
   ctx.t.logged += hours;
   TIME_LOGS.push({ prodId: ctx.prod.id, user: curRole().name, kind: ctx.kind, id: ctx.ent.id, stage: ctx.stage, day: TODAY, hours });
   if (ctx.t.status === 'TODO' && autoOn('au-start')) setTaskStatus(ctx, 'WIP');
+  // v6+: the promised show is due once logged hours reach the promise. The bot reminds once.
+  const sp = ctx.t.showPromise;
+  if (sp && !sp.closed && !sp.reminded && ctx.t.logged >= sp.at) {
+    sp.reminded = true;
+    logEvent(`Bot: show reminder for ${ctx.ent.name} · ${ctx.stage}`, 'bot', ctx.ent.squadId, ctx.prod.id);
+    toast(`MOP2 bot in ${ctx.ent.thread}: "${ctx.t.who || 'assignee'}, you promised a show by ${hh(sp.at)}h: ${sp.target}"`, true);
+  }
+}
+
+// ---------- v6+ actions: hours left, uncertainty, show promise, shows ----------
+// Writes a line to every open slice that contains this task (the "since yesterday" list).
+function noteSliceMove(ctx, text) {
+  (ctx.prod.data.slices || []).forEach((sl) => {
+    if (sl.delivered) return;
+    if (sl.items.some((i) => i.kind === ctx.kind && i.id === ctx.ent.id && i.stage === ctx.stage)) sl.moves.push({ at: TODAY_D, sq: ctx.ent.squadId || null, text });
+  });
+}
+const leftEditable = (t) => ['TODO', 'WIP', 'RTK'].includes(t.status);
+function setLeft(ctx, value) {
+  if (!ctx || !canEditTask(ctx.ent, ctx.t) || !leftEditable(ctx.t)) return false;
+  const v = Number(value);
+  if (value === '' || value == null || !(v >= 0)) return false;
+  const before = leftOf(ctx.t);
+  ctx.t.left = v; ctx.t.leftAt = TODAY_D; ctx.t.leftStale = false;
+  noteSliceMove(ctx, `${ctx.ent.name} · ${ctx.stage}: left ${before == null ? '—' : hh(before) + 'h'} → ${hh(v)}h (${curRole().name})`);
+  return true;
+}
+// Time entry plus hours left. An empty left keeps the old number and marks it stale.
+function logTimeWithLeft(ctx, hours, leftRaw) {
+  if (!ctx || !(hours > 0)) return false;
+  const wasEditable = leftEditable(ctx.t);
+  const before = leftOf(ctx.t);
+  logTime(ctx, hours);
+  if (!wasEditable || !leftEditable(ctx.t)) return true;   // WFA / CRV / DONE: the rule gives 0
+  if (leftRaw === '' || leftRaw == null || !(Number(leftRaw) >= 0)) {
+    if (ctx.t.left == null && before != null) ctx.t.left = before;
+    ctx.t.leftStale = true;
+    noteSliceMove(ctx, `${ctx.ent.name} · ${ctx.stage}: ${hh(hours)}h logged, left not updated (${curRole().name})`);
+  } else setLeft(ctx, leftRaw);
+  return true;
+}
+const canSetUncertainty = (ent) => LEADS.includes(ui.role) && canEstimate(ent);
+function setUncertainty(ctx, answers) {
+  if (!ctx || !canSetUncertainty(ctx.ent) || ctx.t.status === 'RCVD') return false;
+  const u = { brief: answers.brief !== false, client: answers.client !== false, pipeline: answers.pipeline !== false };
+  ctx.t.unc = u;
+  ctx.t.complexity = cxFromAnswers(u);
+  logEvent(`${ctx.ent.name} · ${ctx.stage}: uncertainty ${CX[ctx.t.complexity].label} (${bandTxt(ctx.t)})`, 'status', ctx.ent.squadId, ctx.prod.id);
+  return true;
+}
+const canPromiseShow = (ent, t) => canEditTask(ent, t) && ['TODO', 'WIP', 'RTK'].includes(t.status);
+function setShowPromise(ctx, n, target) {
+  if (!ctx || !canPromiseShow(ctx.ent, ctx.t)) return 'not allowed';
+  const hrs = Number(n);
+  if (!(hrs > 0)) return 'Enter N: logged hours after which you will show';
+  if (!String(target || '').trim()) return 'Describe what will be shown';
+  const from = ctx.t.logged || 0;
+  ctx.t.showPromise = { from, at: from + hrs, target: String(target).trim() };
+  logEvent(`${ctx.ent.name} · ${ctx.stage}: show promised after ${hh(hrs)} logged hours (by ${hh(from + hrs)}h)`, 'claim', ctx.ent.squadId, ctx.prod.id);
+  return '';
+}
+// Any show (/show, /wfa, MOP2 upload) remembers logged hours and closes an open promise on time or late.
+const REV_SRC = { discord: ['purple', 'Discord /wfa'], mop_web: ['info', 'MOP2 upload'], discord_show: ['accent', 'Discord /show'] };
+function recordPreview(ctx, mode) {
+  if (!ctx || !canEditTask(ctx.ent, ctx.t)) return null;
+  const c = ctx;
+  const isD = mode === 'wfa';
+  const isShow = mode === 'show';
+  const revs = c.prod.data.revisions;
+  const nextV = revs.filter((rv) => rv.entityKind === c.kind && rv.entityId === c.ent.id).length + 1;
+  const rev = { id: 'rev-' + Date.now() + '-' + nextV, entityKind: c.kind, entityId: c.ent.id, stage: c.stage, v: nextV, isThumb: false,
+    source: isShow ? 'discord_show' : (isD ? 'discord' : 'mop_web'), s3: `s3://mop2/${c.prod.s3}/${c.ent.id}_v${nextV}.webp`, by: curRole().name, at: nowStamp(),
+    note: isShow ? 'Discord /show: progress, the task stays in work' : (isD ? 'Discord /wfa → saved to MOP2' : 'Uploaded to MOP2 → posted to the thread'),
+    shownAt: c.t.logged || 0 };
+  const sp = c.t.showPromise;
+  if (sp && !sp.closed) {
+    rev.promise = { by: sp.at, result: (c.t.logged || 0) <= sp.at ? 'on time' : 'late' };
+    sp.closed = true; sp.result = rev.promise.result; sp.shownAt = rev.shownAt;
+  }
+  revs.push(rev);
+  logEvent(`Preview v${nextV}: ${c.ent.name} · ${c.stage} (${REV_SRC[rev.source][1]})${rev.promise ? `, promise ${rev.promise.result}` : ''}`, 'preview', c.ent.squadId, c.prod.id);
+  if (isD && c.t.status !== 'WFA') {
+    const allowed = (curRole().isArtist || curRole().isVendor) ? STATUSES.find((s) => s.code === 'WFA')?.is_artist_allowed : true;
+    if (allowed) setTaskStatus(c, 'WFA');
+  }
+  return rev;
 }
 
 function canEditTask(ent, t) {
@@ -1275,6 +1505,7 @@ function renderShell() {
     let extra = '';
     if (id === 'assemblies') extra = `<span class="muted">${getVisibleAssemblies().length}</span>`;
     if (id === 'assets') extra = `<span class="muted">${getVisibleAssets().length}</span>`;
+    if (id === 'slices') extra = `<span class="muted">${visibleSlices(CUR_PROD).length}</span>`;
     if (id === 'scope_bids') extra = `<span class="tag warn">${SCOPE_PACKAGES.filter((p) => !p.promoted).length}</span>`;
     if (id === 'playlists') extra = `<span class="tag purple">${allTaskRows(false).filter((x) => x.t.status === 'CRV').length}</span>`;
     if (id === 'project_team') extra = `<span class="muted">${canEditView('project_team') ? 'Tree / Builder' : 'Tree'}</span>`;
@@ -1295,10 +1526,12 @@ function renderShell() {
     const noEst = vis.filter((x) => needsEst(x.t)).length;
     const wfa = vis.filter((x) => x.t.status === 'WFA').length;
     const rtk = vis.filter((x) => x.t.status === 'RTK').length;
+    const outN = vis.filter((x) => outOfCorridor(x.t)).length;
     qf.innerHTML = `
       <button class="sf-chip ${ui.fScope === 'noest' && ui.view === 'assets' ? 'on' : ''}" data-topq="noest" title="Tasks with no estimate in your visible scope">${noEst ? '<span class="lamp-dot"></span>' : ''}NO EST ${noEst}</button>
       <button class="sf-chip ${ui.fSearch === 'status:WFA' ? 'on' : ''}" data-topq="wfa">WFA ${wfa}</button>
-      <button class="sf-chip ${ui.fSearch === 'status:RTK' ? 'on' : ''}" data-topq="rtk">RTK ${rtk}</button>`;
+      <button class="sf-chip ${ui.fSearch === 'status:RTK' ? 'on' : ''}" data-topq="rtk">RTK ${rtk}</button>
+      <button class="sf-chip ${ui.fScope === 'out' && ui.view === 'assets' ? 'on' : ''}" data-topq="out" title="Tasks whose logged + left is outside the estimate corridor, in your visible scope">OUT ${outN}</button>`;
   } else qf.innerHTML = '';
   document.getElementById('qf-sep').style.display = qf.innerHTML ? '' : 'none';
 
@@ -1306,7 +1539,7 @@ function renderShell() {
   const sq = getSquad(getUserSquadId());
   let scopePill = '';
   if (r.isVendor) scopePill = '<span class="tag nda">NDA · ASSIGNED TASKS ONLY</span>';
-  else if (!r.fullProject && sq) scopePill = `<span class="tag accent">Scope: ${esc(sq.name)} · [${esc(sq.zone)}]</span>`;
+  else if (!r.fullProject && sq) scopePill = `<span class="tag accent" title="Scope: ${esc(sq.name)} · [${esc(sq.zone)}]">Scope: ${esc(sq.name)} · [${esc(sq.zone)}]</span>`;
   else if (!r.fullProject && !sq && CUR_PROD) scopePill = '<span class="tag warn">You are not in a squad in this game</span>';
   document.getElementById('topbar-scope-pill').innerHTML = scopePill;
 
@@ -1344,9 +1577,14 @@ function renderTaskCell(kind, ent, stage) {
   if (t.origin === 'client_base') badges.push('<span class="tag cbase" style="padding:0 3px;font-size:9px" title="CLIENT BASE: the client supplied a source to rework">C-BASE</span>');
   if (t.retakes > 0) badges.push(`<span class="tag danger" style="padding:0 3px;font-size:9px" title="Retakes: ${esc(t.retakeReasons.join(', '))}">RTK ${t.retakes}</span>`);
   if (cap && t.logged > cap) badges.push(`<span class="tag warn" style="padding:0 3px;font-size:9px" title="Over the task type soft cap">&gt;${cap}h</span>`);
+  const out = outOfCorridor(t);
+  if (out) badges.push(`<span class="no-est-badge" title="${esc(outTitle(t))}">OUT</span>`);
 
-  const hrs = t.status === 'RCVD' ? '0h · client' : `${t.logged}h / ${t.est ? t.est + 'h' : '—'}`;
-  return `<td><div class="task-cell ${isAct ? 'active' : ''}" data-cell="${kind}|${esc(ent.id)}|${esc(stage)}" ${cap && t.logged > cap ? 'style="border-color:var(--warn-ink)"' : ''}>
+  const fc = forecastOf(t);
+  const hrs = t.status === 'RCVD' ? '0h · client' : `${t.logged}h / ${t.est ? t.est + 'h' : '—'}${t.est && t.status !== 'DONE' && fc != null && fc !== t.est ? ` → ${hh(fc)}h` : ''}`;
+  const tip = t.status === 'RCVD' ? 'RCVD: supplied by the client'
+    : `left ${leftOf(t) == null ? '—' : hh(leftOf(t)) + 'h'} · forecast ${fc == null ? '—' : hh(fc) + 'h'}${out ? ` · ${outTitle(t)}` : ''}${leftStale(t) ? ' · left is stale' : ''}`;
+  return `<td><div class="task-cell ${isAct ? 'active' : ''}" data-cell="${kind}|${esc(ent.id)}|${esc(stage)}" title="${esc(tip)}" ${cap && t.logged > cap ? 'style="border-color:var(--warn-ink)"' : ''}>
     <div class="row" style="gap:4px"><span class="st-pill st-${t.status}">${t.status}</span>${badges.join('')}</div>
     ${ui.showWho ? `<span class="who">${esc(t.status === 'RCVD' ? 'From Client' : (t.who || 'Unassigned'))}</span>` : ''}
     ${ui.showEst ? `<span class="hrs">${esc(hrs)}</span>` : ''}
@@ -1375,6 +1613,7 @@ function renderMain() {
   const map = {
     assemblies:      viewAssemblies,
     assets:          viewAssets,
+    slices:          viewSlices,
     assembly_detail: viewAssemblyDetail,
     scope_bids:      viewScopeBids,
     project_team:    viewProjectTeam,
@@ -1437,6 +1676,10 @@ function applyQuery(list, q, isAsm) {
       list = list.filter((e) => st && e.tasks[st.id] && e.tasks[st.id].status === code);
     } else if (low === 'noest') {
       list = list.filter((e) => Object.values(e.tasks).some(needsEst));
+    } else if (low === 'out') {
+      list = list.filter((e) => Object.values(e.tasks).some(outOfCorridor));
+    } else if (low === 'stale') {
+      list = list.filter((e) => Object.values(e.tasks).some(leftStale));
     } else {
       list = list.filter((e) =>
         e.name.toLowerCase().includes(low) || e.zone.toLowerCase().includes(low) ||
@@ -1445,7 +1688,7 @@ function applyQuery(list, q, isAsm) {
   }
   return list;
 }
-const QUERY_HINT = 'Syntax: zone:AmericanBuildings squad:Alpha asm:Bank type:Prop status:RTK lod00=WFA noest + plain text';
+const QUERY_HINT = 'Syntax: zone:AmericanBuildings squad:Alpha asm:Bank type:Prop status:RTK lod00=WFA noest out stale + plain text';
 function emptyCells(n) { return Array.from({ length: Math.max(0, n) }, () => '<td></td>').join(''); }
 function asmAggregates(asm) {
   const t = entityTotals(asm);
@@ -1624,6 +1867,12 @@ function getFilteredAssets() {
   else if (ui.fScope === 'indep')  list = list.filter((a) => !a.parentAssemblyId && !a.isShared);
   else if (ui.fScope === 'shared') list = list.filter((a) => a.isShared);
   else if (ui.fScope === 'noest')  list = list.filter((a) => Object.values(a.tasks).some(needsEst));
+  else if (ui.fScope === 'out')    list = list.filter((a) => Object.values(a.tasks).some(outOfCorridor));
+  else if (ui.fScope === 'stale')  list = list.filter((a) => Object.values(a.tasks).some(leftStale));
+  if (ui.fSlice !== 'all') {
+    const sl = visibleSlices(CUR_PROD).find((s) => s.id === ui.fSlice);
+    if (sl) list = list.filter((a) => sl.items.some((i) => i.kind === 'asset' && i.id === a.id));
+  }
   return applyQuery(list, ui.fSearch, false);
 }
 
@@ -1717,7 +1966,13 @@ function viewAssets() {
         <option value="indep" ${ui.fScope === 'indep' ? 'selected' : ''}>Independent</option>
         <option value="shared" ${ui.fScope === 'shared' ? 'selected' : ''}>SHARED</option>
         <option value="noest" ${ui.fScope === 'noest' ? 'selected' : ''}>NO EST only</option>
+        <option value="out" ${ui.fScope === 'out' ? 'selected' : ''}>Out of corridor</option>
+        <option value="stale" ${ui.fScope === 'stale' ? 'selected' : ''}>Left stale</option>
       </select>
+      ${canSee('slices') ? `<select class="field" id="sel-f-slice" title="Assets with at least one stage in the slice">
+        <option value="all">All slices</option>
+        ${visibleSlices(CUR_PROD).map((s) => `<option value="${esc(s.id)}" ${ui.fSlice === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+      </select>` : ''}
       <select class="field" id="sel-f-group">
         <option value="assetType" ${ui.fGroup === 'assetType' ? 'selected' : ''}>Group:Asset Type</option>
         <option value="assembly" ${ui.fGroup === 'assembly' ? 'selected' : ''}>Group:Assembly</option>
@@ -1733,6 +1988,8 @@ function viewAssets() {
       <button class="sf-chip ${ui.fZone === 'all' && ui.fScope === 'all' && !ui.fSearch ? 'on' : ''}" data-quick="reset">All</button>
       ${LEADS.includes(ui.role) ? `<button class="sf-chip ${ui.fScope === 'noest' ? 'on' : ''}" data-quick="noest">⚡ NO EST</button>` : ''}
       <button class="sf-chip ${ui.fScope === 'shared' ? 'on' : ''}" data-quick="shared">SHARED</button>
+      <button class="sf-chip ${ui.fScope === 'out' ? 'on' : ''}" data-quick="out" title="Assets with a task whose logged + left is outside the estimate corridor">OUT OF CORRIDOR</button>
+      <button class="sf-chip ${ui.fScope === 'stale' ? 'on' : ''}" data-quick="stale" title="${esc(STALE_HINT)}">LEFT STALE</button>
       ${availZones.map((z) => `<button class="sf-chip ${ui.fZone === z ? 'on' : ''}" data-quick-zone="${esc(z)}">[${esc(z)}]</button>`).join('')}
       ${visAsms.map((a) => `<button class="sf-chip" data-open-assembly="${esc(a.id)}" title="Open Assembly Detail">${esc(a.name)} ↗</button>`).join('')}
     </div>
@@ -2329,7 +2586,8 @@ function viewStats() {
     <div class="stats-row">
       <div class="stat-card accent"><span class="cap">Studio Done</span><b>${rows.filter((r) => r.t.status === 'DONE').length}/${rows.filter((r) => r.t.status !== 'RCVD').length}</b></div>
       <div class="stat-card info"><span class="cap">RCVD (client, counted apart)</span><b>${rows.filter((r) => r.t.status === 'RCVD').length}</b></div>
-      <div class="stat-card"><span class="cap">Logged / Est / Rough Bid</span><b>${delivLog}h / ${totEst}h / ${totBid}h</b></div>
+      <div class="stat-card"><span class="cap">Logged / Est / Rough Bid</span><b>${delivLog}h / ${totEst}h / ${totBid}h</b>
+        <span class="cap plain" title="Forecast = logged + left over the visible tasks that have hours left">Forecast: ${hh(sum(rows, (r) => forecastOf(r.t) ?? 0))}h${rows.filter((r) => r.t.status !== 'RCVD' && leftOf(r.t) == null).length ? ` (${nTasksNoLeft(rows.filter((r) => r.t.status !== 'RCVD' && leftOf(r.t) == null).length)})` : ''}</span></div>
       <div class="stat-card warn"><span class="cap">NO EST</span><b>${rows.filter((r) => needsEst(r.t)).length}</b></div>
       <div class="stat-card danger"><span class="cap">Over soft cap</span><b>${capRows.length}</b></div>
     </div>
@@ -2394,15 +2652,16 @@ function viewMyTasks() {
   const row = (x) => `<tr style="cursor:pointer" data-cell="${esc(keyOf(x))}">
       <td><span class="tag">${esc(x.prod.name)}</span></td>
       <td><b>${esc(x.ent.name)}</b>${x.kind === 'asset' && x.asmId ? ` <span class="cap plain">↳ ${esc(x.prod.data.assemblies.find((a) => a.id === x.asmId)?.name || '')}</span>` : ''} · <span class="tag accent">${esc(x.stage)}</span></td>
-      <td><span class="st-pill st-${x.t.status}">${x.t.status}</span> ${needsEst(x.t) ? '<span class="no-est-badge"><span class="lamp-dot"></span>NO EST</span>' : ''}</td>
+      <td><span class="st-pill st-${x.t.status}">${x.t.status}</span> ${needsEst(x.t) ? '<span class="no-est-badge"><span class="lamp-dot"></span>NO EST</span>' : ''} ${showDue(x.t) ? SHOW_DUE_TAG : ''}</td>
       <td>${r.isVendor ? `<code>${esc(x.ent.thread)}</code>` : threadLink(x.ent.thread, x.prod.id)}</td>
-      <td class="num">${x.t.logged}h / ${x.t.est || '—'}h</td>
+      <td class="num">${hh(x.t.logged)}h / ${leftOf(x.t) == null ? '—' : hh(leftOf(x.t)) + 'h'}${leftStale(x.t) ? ' ' + staleTag() : ''}
+        <div class="cap plain">${forecastOf(x.t) == null ? 'forecast —' : `forecast ${hh(forecastOf(x.t))}h`}${x.t.est > 0 ? ` of ${hh(x.t.est)}h est` : ' · no estimate'}</div></td>
     </tr>`;
   return `
     <div class="between"><div class="stack" style="gap:2px"><span class="crumbs">Workspace</span><h1>My Tasks — ${esc(r.name)}</h1></div>${r.isVendor ? '<span class="tag nda">NDA · only your tasks are visible</span>' : ''}</div>
     ${syncCards}
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>Game</th><th>Task</th><th>Status</th><th>Discord thread</th><th class="num">Logged / Est</th></tr></thead>
+      <thead><tr><th>Game</th><th>Task</th><th>Status</th><th>Discord thread</th><th class="num" title="Logged hours / hours left. The small line is the forecast: logged + left">Logged / Left</th></tr></thead>
       <tbody>${open.map(row).join('') || '<tr><td></td><td class="muted">No open tasks.</td><td></td><td></td><td></td></tr>'}</tbody>
     </table></div>
     ${done.length ? `<details><summary class="cap" style="cursor:pointer">Done tasks (${done.length})</summary><div class="table-wrap"><table class="table"><tbody>${done.map(row).join('')}</tbody></table></div></details>` : ''}`;
@@ -2549,8 +2808,29 @@ function renderDrawer() {
               <span>Est: ${isLead && canEstimate(ent) ? `<input class="field num-inp" type="number" min="0" id="dr-est" value="${t.est || 0}">h` : `<b>${t.est || '—'}h</b>`}</span>
               <span>Logged: <b>${t.logged}h</b>${taskCap(stage) && TASK_TYPES.find((x) => x.id === stage)?.cap && t.logged > taskCap(stage) ? ` <span class="tag warn">&gt; soft cap ${taskCap(stage)}h</span>` : ''}</span>
             </div>
-            ${editable ? `<div class="row"><span class="cap">Time log (${TODAY}, ${WEEK_DATES[TODAY]}):</span><input class="field num-inp" type="number" min="0.25" step="0.25" value="2" id="dr-log-hours"><button class="btn sm on" id="dr-log">+ Log time</button></div>` : ''}
-          </div>`}
+            <div class="between">
+              <span>Left: <b>${leftOf(t) == null ? '—' : hh(leftOf(t)) + 'h'}</b></span>
+              <span>Forecast: <b>${forecastOf(t) == null ? '—' : hh(forecastOf(t)) + 'h'}</b>${t.est > 0 ? ` <span class="muted">of ${hh(t.est)}h est</span>` : ''}</span>
+            </div>
+            <div class="row" style="gap:6px"><span class="cap plain">Left given: ${ZERO_LEFT.includes(t.status) ? `0h by status ${t.status}` : (leftIsAuto(t) ? 'not started, left equals the estimate' : (t.left == null ? 'not given' : `${dLabel(t.leftAt)}${t.leftStale ? ', time was logged after it without a new number' : ''}`))}</span>${leftStale(t) ? staleTag() : ''}</div>
+            ${editable ? `<div class="row"><span class="cap">Time log (${TODAY}, ${WEEK_DATES[TODAY]}):</span><input class="field num-inp" type="number" min="0.25" step="0.25" value="2" id="dr-log-hours">${leftEditable(t) ? `<span class="cap">Left after this entry, h</span><input class="field num-inp" type="number" min="0" step="0.25" id="dr-log-left" data-base="${leftOf(t) == null ? '' : hh(leftOf(t))}" value="${leftOf(t) == null ? '' : hh(Math.max(0, leftOf(t) - 2))}" placeholder="h" title="Hours still needed after this entry. Clear the field to keep the old number (it becomes stale)">` : ''}<button class="btn sm on" id="dr-log">+ Log time</button></div>
+            ${leftEditable(t) ? `<div class="row"><span class="cap">Left now, h</span><input class="field num-inp" type="number" min="0" step="0.25" id="dr-left-now" value="${leftOf(t) == null ? '' : hh(leftOf(t))}" placeholder="h"><button class="btn sm" id="dr-upd-left" title="Save only the hours left, without logging time">Update left</button></div>
+            <span class="cap plain">In the product the Discord bot asks for hours left right after each time entry and reminds after 3 working days without an update.</span>` : ''}` : ''}
+          </div>
+          ${!r.isVendor && outOfCorridor(t) ? `<div class="callout warn"><span>Out of corridor: forecast ${hh(forecastOf(t))}h vs estimate ${hh(t.est)}h (${pctTxt(forecastOf(t), t.est)}, allowed ${bandTxt(t)}). The platform only shows this; a person decides.</span></div>` : ''}
+          ${!r.isVendor ? `<div class="box"><span class="cap">Uncertainty</span>
+            ${canSetUncertainty(ent) ? UNC_Q.map(([k, l]) => `<div class="between"><span>${esc(l)}</span><select class="field" data-unc="${k}"><option value="yes" ${t.unc && t.unc[k] === false ? '' : 'selected'}>Yes</option><option value="no" ${t.unc && t.unc[k] === false ? 'selected' : ''}>No</option></select></div>`).join('') + `<button class="btn sm" id="dr-save-unc" style="align-self:flex-start">${t.unc ? 'Update uncertainty' : 'Set uncertainty'}</button>`
+              : (t.unc ? UNC_Q.map(([k, l]) => `<div class="between"><span class="muted">${esc(l)}</span><b>${t.unc[k] === false ? 'No' : 'Yes'}</b></div>`).join('') : '')}
+            <span><b>${esc(cxLine(t))}</b></span>
+            <span class="cap plain">Set by the lead before work starts. It is uncertainty, not size: two tasks with the same estimate can have different corridors. No "no" answers: Low ±20%; one: Medium ±30%; two or three: High ±50%.</span>
+          </div>` : ''}
+          ${t.status !== 'DONE' ? `<div class="box"><span class="cap">Show promise</span>
+            ${t.showPromise && !t.showPromise.closed
+              ? `<div class="row" style="gap:6px"><span>Show after <b>${hh(t.showPromise.at - t.showPromise.from)}h</b>: by <b>${hh(t.showPromise.at)}h</b> logged (now ${hh(t.logged)}h) · ${esc(t.showPromise.target)}</span>${showDue(t) ? SHOW_DUE_TAG : `<span class="cap plain">${hh(t.showPromise.at - t.logged)}h to go</span>`}</div>`
+              : (t.showPromise && t.showPromise.closed ? `<span class="muted">Last promise: shown at ${hh(t.showPromise.shownAt)}h · promised by ${hh(t.showPromise.at)}h · ${esc(t.showPromise.result)}</span>` : '<span class="muted">No open promise.</span>')}
+            ${canPromiseShow(ent, t) ? `<div class="row"><span class="cap">Show after N logged hours</span><input class="field num-inp" type="number" min="1" step="1" value="6" id="dr-show-n"><input class="field" id="dr-show-what" placeholder="What will be shown" style="flex:1;min-width:140px"><button class="btn sm" id="dr-show-set">${t.showPromise && !t.showPromise.closed ? 'Replace promise' : 'Promise'}</button></div>` : ''}
+            <span class="cap plain">Counted in logged hours only, no dates. Any show (/show or /wfa) closes the promise: on time if it came by the promised hours.</span>
+          </div>` : ''}`}
       ${editable ? `<div class="box"><span class="cap">Change status${r.isArtist || r.isVendor ? ' (artists can set statuses flagged is_artist_allowed)' : ''}</span><div class="row" style="gap:4px">
         ${STATUSES.filter((s) => stOn(s.code)).map((s) => `<button class="btn sm ${t.status === s.code ? 'on' : ''}" data-dr-st="${s.code}" ${allowedSt.includes(s.code) ? '' : 'disabled'}>${s.code}</button>`).join('')}
       </div>
@@ -2565,13 +2845,15 @@ function renderDrawer() {
     body = `
       <div class="row">
         ${editable ? `<button class="btn sm on" id="dr-sim-disc" title="The artist posted /wfa with an image to the thread; the bot saves a revision">Simulate Discord /wfa capture</button>
-        <button class="btn sm info" id="dr-sim-mop">Upload from MOP2 → post to Discord</button>` : '<span class="cap plain">Read-Only: only the assignee and leads can upload previews.</span>'}
+        <button class="btn sm info" id="dr-sim-mop">Upload from MOP2 → post to Discord</button>
+        <button class="btn sm" id="dr-sim-show" title="The artist posted /show with an image: a progress show, the status does not change">Simulate Discord /show (progress, stays in work)</button>` : '<span class="cap plain">Read-Only: only the assignee and leads can upload previews.</span>'}
         <button class="btn sm" data-open-thread="${esc(ent.thread)}">Open in Discord ↗</button>
       </div>
       <div class="stack">${revs.slice().reverse().map((rv) => `<div class="box" style="gap:4px">
-        <div class="between"><b>v${rv.v} · ${esc(rv.stage)}</b><span class="tag ${rv.source === 'discord' ? 'purple' : 'info'}">${rv.source === 'discord' ? 'Discord /wfa' : 'MOP2 upload'}</span></div>
+        <div class="between"><b>v${rv.v} · ${esc(rv.stage)}</b><span class="tag ${(REV_SRC[rv.source] || REV_SRC.mop_web)[0]}">${(REV_SRC[rv.source] || REV_SRC.mop_web)[1]}</span></div>
         <div class="cs-thumb" style="height:86px">${makeSvgThumb(ent.thumbSeed, ent.name + ' v' + rv.v)}</div>
         <span class="cap plain">${esc(rv.note)} · ${esc(rv.by)} · ${esc(rv.at)}</span>
+        ${rv.shownAt != null ? `<span class="cap plain">shown at ${hh(rv.shownAt)}h${rv.promise ? ` · promised by ${hh(rv.promise.by)}h · <b style="color:${rv.promise.result === 'on time' ? 'var(--ok-ink)' : 'var(--warn-ink)'}">${esc(rv.promise.result)}</b>` : ''}</span>` : ''}
         <div class="between"><code style="font-size:10px">${esc(rv.s3)}</code>
           ${editable ? `<button class="btn sm ${rv.isThumb ? 'on' : ''}" data-set-thumb="${esc(rv.id)}">${rv.isThumb ? 'Entity thumbnail ★' : 'Set as entity thumbnail'}</button>` : (rv.isThumb ? '<span class="tag ok">thumbnail ★</span>' : '')}</div>
       </div>`).join('') || '<span class="muted">No previews yet.</span>'}</div>`;
@@ -2608,6 +2890,453 @@ function renderDrawer() {
     </div>
     <div class="drawer-body">${body}</div>`;
   void ctx;
+}
+
+// ==================== 9.5 v6+: SLICES (game section Tracking / Slices) ====================
+// Assignment weeks. Today is Thu Dec 10, so the first column is the rest of this week (Thu and Fri).
+const SLICE_WEEKS = [
+  { label: 'Dec 10–11', note: 'rest of this week', days: [10, 11] },
+  { label: 'Dec 14–18', note: 'next week', days: [14, 15, 16, 17, 18] },
+  { label: 'Dec 21–25', note: 'in two weeks', days: [21, 22, 23, 24, 25] }
+];
+const SLICE_DAYS = Array.from({ length: 22 }, (_, i) => TODAY_D + i);   // date choices: today .. Dec 31
+function sliceRows(prod, sl) {
+  return sl.items.map((i) => {
+    const ent = findEnt(prod, i.kind, i.id);
+    const t = ent && ent.tasks[i.stage];
+    return t ? { prod, kind: i.kind, ent, stage: i.stage, t, sq: ent.squadId || null, key: `${i.kind}|${i.id}|${i.stage}|${prod.id}` } : null;
+  }).filter(Boolean);
+}
+const isSquadLeadOf = (prod, sqId) => ui.role === 'squad_lead' && Boolean(sqId) && getUserSquadId(prod) === sqId;
+// Full-project roles see every squad of a slice; a squad lead sees only the rows of his own squad.
+const sliceSquadVisible = (prod, sqId) => curRole().fullProject || isSquadLeadOf(prod, sqId);
+function visibleSlices(prod) {
+  if (!prod || !canSee('slices')) return [];
+  const all = prod.data.slices || [];
+  if (curRole().fullProject) return all;
+  const sq = getUserSquadId(prod);
+  if (!sq || ui.role !== 'squad_lead') return [];
+  return all.filter((sl) => sliceRows(prod, sl).some((r) => r.sq === sq));   // a slice without his squad is not shown at all
+}
+const sliceSquadIds = (prod, sl) => [...new Set(sliceRows(prod, sl).map((r) => r.sq))];
+// Squad forecast: left of its slice tasks + lead reserve, covered by weekly assigned hours spread evenly over the week's working days.
+function squadPlan(prod, sl, sqId) {
+  const rows = sliceRows(prod, sl).filter((r) => r.sq === sqId);
+  const left = sum(rows, (r) => leftOf(r.t) ?? 0);
+  const noLeft = rows.filter((r) => leftOf(r.t) == null).length;
+  const meta = sl.squads[sqId] || { reserve: 0, accepted: false };
+  const reserve = Number(meta.reserve) || 0;
+  const rem = left + reserve;
+  const people = (sl.assign && sl.assign[sqId]) || {};
+  const weeks = SLICE_WEEKS.map((w, i) => sum(Object.values(people), (arr) => Number(arr[i]) || 0));
+  let date = null;
+  if (rem <= 1e-9) date = noLeft ? null : TODAY_D;   // nothing known is left, but some tasks have no left yet: no date is invented
+  else {
+    let cum = 0;
+    for (let i = 0; i < SLICE_WEEKS.length && date == null; i++) {
+      const perDay = weeks[i] / SLICE_WEEKS[i].days.length;
+      for (const d of SLICE_WEEKS[i].days) { cum += perDay; if (cum >= rem - 1e-9) { date = d; break; } }
+    }
+  }
+  return { sqId, rows, left, noLeft, reserve, rem, weeks, date, accepted: Boolean(meta.accepted) };
+}
+// Slice forecast: the latest squad date. One squad without a date means no date for the slice.
+function sliceForecast(prod, sl) {
+  const plans = sliceSquadIds(prod, sl).map((sq) => squadPlan(prod, sl, sq));
+  const date = !plans.length || plans.some((p) => p.date == null) ? null : Math.max(...plans.map((p) => p.date));
+  return { plans, date, rem: sum(plans, (p) => p.rem), noLeft: sum(plans, (p) => p.noLeft) };
+}
+function sliceState(sl, fc) {
+  if (sl.delivered) return { label: 'Delivered', cls: 'ok' };
+  if (fc.date == null) return { label: 'Date not determined', cls: 'warn' };
+  if (sl.deadline != null && fc.date > sl.deadline) return { label: 'Past deadline', cls: 'danger' };
+  if (fc.date > sl.promised) return { label: `Late by ${fc.date - sl.promised} d`, cls: 'warn' };
+  return { label: 'On track', cls: 'ok' };
+}
+const nTasksNoLeft = (n) => `${n} task${n === 1 ? '' : 's'} without left`;
+const signD = (n) => (n > 0 ? `+${n} d` : (n < 0 ? `-${-n} d` : '±0 d'));
+const fcText = (date, rem) => (date != null ? dLabelW(date) : `${hh(rem)} h left · date not determined`);
+// Rights inside the screen (the screen itself is ACCESS.slices)
+const canSliceNew = () => canEditView('slices') && MGMT.includes(ui.role);
+const canSlicePromised = () => canEditView('slices') && MGMT.includes(ui.role);
+const canSliceDeadline = () => canEditView('slices') && ['founder', 'pm'].includes(ui.role);
+const canSliceDeliver = () => canEditView('slices') && ['founder', 'pm'].includes(ui.role);
+const canSliceCompose = () => canEditView('slices');
+const canSliceSquadEdit = (prod, sqId) => canEditView('slices') && (['founder', 'pm'].includes(ui.role) || isSquadLeadOf(prod, sqId));
+const canSliceAccept = () => canEditView('slices') && ['founder', 'team_lead'].includes(ui.role);
+// Squad keys: objects without a squad are grouped under null; inputs carry them as an empty string.
+const sqArg = (v) => (v === '' || v == null || v === 'null' ? null : v);
+const sliceSqName = (prod, sqId) => (sqId ? squadName2(prod, sqId) : 'No squad');
+function squadPeople(prod, sl, sqId) {
+  const fromGraph = sqId ? prod.data.teamGraph.cards.filter((c) => c.squadId === sqId && c.empId).map((c) => getEmp(c.empId)?.name).filter(Boolean) : [];
+  return [...new Set([...fromGraph, ...Object.keys((sl.assign && sl.assign[sqId]) || {})])];
+}
+// History is append-only: who, when, what was, what became, why. sq marks squad-specific lines.
+function sliceHist(sl, what, from, to, reason, sq) { sl.history.push({ at: TODAY_D, who: curRole().name, what, from, to, reason, sq: sq || null }); }
+
+function createSlice(prod, spec) {
+  if (!prod || !canSliceNew()) return 'Only Founder, PM and Team Lead create slices';
+  const name = String(spec.name || '').trim();
+  const reason = String(spec.reason || '').trim();
+  const promised = Number(spec.promised);
+  const deadline = spec.deadline === '' || spec.deadline == null ? null : Number(spec.deadline);
+  if (!name) return 'Enter a slice name';
+  if (!(promised > 0)) return 'Pick the promised date';
+  if (deadline != null && promised > deadline) return 'The promised date cannot be later than the deadline. Not saved';
+  if (!reason) return 'Enter a reason';
+  const sl = { id: 'sl-' + Date.now(), name, promised, deadline, yesterday: null, delivered: null, items: [], squads: {}, assign: {}, moves: [], history: [] };
+  sliceHist(sl, 'Created', '', `promised ${dLabel(promised)} · ${deadline == null ? 'no deadline' : 'deadline ' + dLabel(deadline)}`, reason, null);
+  prod.data.slices.push(sl);
+  ui.sliceId = sl.id;
+  logEvent(`Slice "${name}" created, promised ${dLabel(promised)}`, 'status', null, prod.id);
+  return '';
+}
+function changePromised(prod, sl, d, reason) {
+  if (!sl || !canSlicePromised() || sl.delivered) return 'Only Founder, PM and Team Lead change the promised date';
+  const nd = Number(d);
+  const rs = String(reason || '').trim();
+  if (!(nd > 0)) return 'Pick a date';
+  if (!rs) return 'Enter a reason';
+  if (sl.deadline != null && nd > sl.deadline) return 'The promised date cannot be later than the deadline. Not saved';
+  if (nd === sl.promised) return 'The date did not change';
+  sliceHist(sl, 'Promised date', dLabel(sl.promised), dLabel(nd), rs, null);
+  sl.promised = nd;
+  logEvent(`Slice "${sl.name}": promised date → ${dLabel(nd)} (${rs})`, 'status', null, prod.id);
+  return '';
+}
+function checkDeadline(sl, d, reason) {
+  const nd = d === '' || d == null ? null : Number(d);
+  if (!String(reason || '').trim()) return 'Enter a reason';
+  if (nd != null && sl.promised > nd) return 'The promised date cannot be later than the deadline. Not saved';
+  if (nd === sl.deadline) return 'The deadline did not change';
+  return '';
+}
+// Called only after the person confirmed the change in the second step of the dialog.
+function changeDeadline(prod, sl, d, reason) {
+  if (!sl || !canSliceDeadline() || sl.delivered) return 'Only PM and Founder change or remove the deadline';
+  const err = checkDeadline(sl, d, reason);
+  if (err) return err;
+  const nd = d === '' || d == null ? null : Number(d);
+  sliceHist(sl, 'Deadline', sl.deadline == null ? 'none' : dLabel(sl.deadline), nd == null ? 'none' : dLabel(nd), String(reason).trim(), null);
+  sl.deadline = nd;
+  logEvent(`Slice "${sl.name}": deadline → ${nd == null ? 'none' : dLabel(nd)}`, 'status', null, prod.id);
+  return '';
+}
+// keys: 'kind|id|stage' picked within the role's visible scope. Items outside that scope are kept as they are.
+function editComposition(prod, sl, keys, reason) {
+  if (!sl || !canSliceCompose() || sl.delivered) return 'Not allowed';
+  const rs = String(reason || '').trim();
+  if (!rs) return 'Enter a reason';
+  const visKey = new Set([...visibleAsmsIn(prod).map((e) => 'assembly|' + e.id), ...visibleAssetsIn(prod).map((e) => 'asset|' + e.id)]);
+  const inScope = (i) => visKey.has(`${i.kind}|${i.id}`);
+  const want = new Set(keys.filter((k) => {
+    const [kind, id, stage] = k.split('|');
+    const e = findEnt(prod, kind, id);
+    return e && e.tasks[stage] && visKey.has(`${kind}|${id}`);
+  }));
+  const before = sl.items.filter(inScope).map((i) => `${i.kind}|${i.id}|${i.stage}`);
+  const added = [...want].filter((k) => !before.includes(k));
+  const removed = before.filter((k) => !want.has(k));
+  if (!added.length && !removed.length) return 'Nothing changed';
+  sl.items = [...sl.items.filter((i) => !inScope(i)), ...[...want].map((k) => { const [kind, id, stage] = k.split('|'); return { kind, id, stage }; })];
+  // One history line per squad, so a squad lead never reads other squads' objects.
+  const bySq = new Map();
+  const put = (k, kindOf) => {
+    const [kind, id, stage] = k.split('|');
+    const e = findEnt(prod, kind, id);
+    const sq = e.squadId || null;
+    if (!bySq.has(sq)) bySq.set(sq, { added: [], removed: [] });
+    bySq.get(sq)[kindOf].push(`${e.name} · ${stage}`);
+  };
+  added.forEach((k) => put(k, 'added'));
+  removed.forEach((k) => put(k, 'removed'));
+  for (const [sq, v] of bySq) {
+    const txt = [v.added.length ? 'added ' + v.added.join(', ') : '', v.removed.length ? 'removed ' + v.removed.join(', ') : ''].filter(Boolean).join('; ');
+    sliceHist(sl, 'Composition', '', txt, rs, sq);
+    sl.moves.push({ at: TODAY_D, sq, text: `Composition: ${txt} (${curRole().name})` });
+    if (sq && !sl.squads[sq]) sl.squads[sq] = { reserve: 0, accepted: false };
+  }
+  logEvent(`Slice "${sl.name}": composition changed (+${added.length} / -${removed.length})`, 'status', null, prod.id);
+  return '';
+}
+function setSliceReserve(prod, sl, sq, value) {
+  if (!sl || !canSliceSquadEdit(prod, sq) || sl.delivered) return false;
+  const v = Math.max(0, Number(value) || 0);
+  const m = sl.squads[sq] = sl.squads[sq] || { reserve: 0, accepted: false };
+  if (m.reserve === v) return false;
+  sl.moves.push({ at: TODAY_D, sq, text: `Lead reserve: ${hh(m.reserve)}h → ${hh(v)}h (${curRole().name})` });
+  m.reserve = v;
+  return true;
+}
+function setSliceAccepted(prod, sl, sq, on) {
+  if (!sl || !canSliceAccept() || sl.delivered) return false;
+  const m = sl.squads[sq] = sl.squads[sq] || { reserve: 0, accepted: false };
+  if (m.accepted === Boolean(on)) return false;
+  m.accepted = Boolean(on);
+  sliceHist(sl, 'Accepted by Team Lead', on ? 'no' : 'yes', on ? 'yes' : 'no', sliceSqName(prod, sq), sq);
+  return true;
+}
+function setSliceAssign(prod, sl, sq, person, wi, value) {
+  if (!sl || !canSliceSquadEdit(prod, sq) || sl.delivered || !SLICE_WEEKS[wi]) return false;
+  const v = Math.max(0, Number(value) || 0);
+  sl.assign[sq] = sl.assign[sq] || {};
+  const arr = sl.assign[sq][person] = sl.assign[sq][person] || [0, 0, 0];
+  if ((Number(arr[wi]) || 0) === v) return false;
+  sl.moves.push({ at: TODAY_D, sq, text: `Assignment ${person}, ${SLICE_WEEKS[wi].label}: ${hh(arr[wi] || 0)}h → ${hh(v)}h (${curRole().name})` });
+  arr[wi] = v;
+  return true;
+}
+function markSliceDelivered(prod, sl, ref) {
+  if (!sl || !canSliceDeliver() || sl.delivered) return 'Only PM and Founder mark a slice delivered';
+  const r = String(ref || '').trim();
+  if (!r) return 'Add a short reference to the written client acceptance';
+  sl.delivered = { at: TODAY_D, ref: r, who: curRole().name };
+  sliceHist(sl, 'Delivered', '', `delivered ${dLabel(TODAY_D)}, accepted by the client in writing`, r, null);
+  logEvent(`Slice "${sl.name}" delivered and accepted by the client`, 'status', null, prod.id);
+  return '';
+}
+
+function viewSlices() {
+  if (!canSee('slices')) return denyView('slices');
+  const prod = CUR_PROD;
+  const full = curRole().fullProject;
+  const list = visibleSlices(prod);
+  const head = `<div class="between">
+      <div class="stack" style="gap:2px"><span class="crumbs">${PN()} / Tracking${full ? '' : ' · your squad only'}</span><h1>Slices</h1></div>
+      <div class="row">${canSliceNew() ? '<button class="btn primary" data-sl-open="new">+ New slice</button>' : ''}</div>
+    </div>
+    <span class="cap plain">A slice is the set of object stages the studio promises the client by a date. Squad rows are computed from the slice tasks; the lead adds a reserve and weekly hours, and the forecast is the day those hours cover what is left.</span>`;
+  if (!list.length) {
+    return head + `<div class="empty-box"><b>${PN()} has no slices${full ? '' : ' with your squad'} yet.</b>
+      <span class="muted">Create a slice, set the promised date, then pick object stages with Edit composition.</span>
+      <div class="row">${canSliceNew() ? '<button class="btn primary" data-sl-open="new">+ New slice</button>' : '<span class="muted">Founder, PM and Team Lead create slices.</span>'}</div></div>`;
+  }
+  const sl = list.find((s) => s.id === ui.sliceId) || list[0];
+  ui.sliceId = sl.id;
+  const listRows = list.map((s) => {
+    const f = sliceForecast(prod, s);
+    const st = sliceState(s, f);
+    return `<tr class="${s === sl ? 'sel' : ''}" style="cursor:pointer" data-sl-pick="${esc(s.id)}">
+      <td><b>${esc(s.name)}</b></td><td>${dLabelW(s.promised)}</td><td>${s.deadline == null ? '<span class="muted">none</span>' : dLabelW(s.deadline)}</td>
+      <td>${s.delivered ? `delivered ${dLabel(s.delivered.at)}` : esc(fcText(f.date, f.rem))}</td><td><span class="tag ${st.cls}">${esc(st.label)}</span></td></tr>`;
+  }).join('');
+
+  const fc = sliceForecast(prod, sl);
+  const st = sliceState(sl, fc);
+  const allRows = sliceRows(prod, sl);
+  const visRows = allRows.filter((r) => sliceSquadVisible(prod, r.sq));
+  const otherSquads = [...new Set(allRows.map((r) => r.sq))].filter((sq) => !sliceSquadVisible(prod, sq));
+  const visPlans = fc.plans.filter((p) => sliceSquadVisible(prod, p.sqId));
+  const oldest = visRows.filter((r) => IN_WORK.includes(r.t.status) && r.t.left != null && r.t.leftAt != null).sort((a, b) => a.t.leftAt - b.t.leftAt)[0];
+  const moves = (sl.moves || []).filter((m) => m.at === TODAY_D && (m.sq == null ? full : sliceSquadVisible(prod, m.sq)));
+  const ro = Boolean(sl.delivered);
+
+  // Composition: rows are objects, columns are the stages used in the slice
+  const order = TASK_TYPES.map((t) => t.id);
+  const stages = [...new Set(visRows.map((r) => r.stage))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const objects = [];
+  visRows.forEach((r) => { if (!objects.some((o) => o.kind === r.kind && o.ent === r.ent)) objects.push({ kind: r.kind, ent: r.ent }); });
+  const compBody = objects.map((o) => {
+    const rs = visRows.filter((r) => r.kind === o.kind && r.ent === o.ent);
+    const known = rs.filter((r) => forecastOf(r.t) != null);
+    return `<tr>
+      <td><b>${esc(o.ent.name)}</b>${o.kind === 'assembly' ? ' <span class="tag">Assembly</span>' : ''}</td>
+      <td><span class="tag accent">${esc(sliceSqName(prod, o.ent.squadId))}</span></td>
+      ${stages.map((s) => {
+        const r = rs.find((x) => x.stage === s);
+        return r ? `<td><span class="st-pill st-${r.t.status}" data-cell="${esc(r.key)}" style="cursor:pointer" title="${esc(`left ${leftOf(r.t) == null ? '—' : hh(leftOf(r.t)) + 'h'} · forecast ${forecastOf(r.t) == null ? '—' : hh(forecastOf(r.t)) + 'h'}`)}">${r.t.status}</span>${leftStale(r.t) ? ' ' + staleTag() : ''}</td>` : '<td><span class="none">—</span></td>';
+      }).join('')}
+      <td class="num">${hh(sum(rs, (r) => r.t.status === 'RCVD' ? 0 : (r.t.est || 0)))}h</td>
+      <td class="num">${hh(sum(rs, (r) => r.t.logged || 0))}h</td>
+      <td class="num">${hh(sum(rs, (r) => leftOf(r.t) ?? 0))}h${rs.some((r) => leftOf(r.t) == null) ? ' <span class="tag warn" title="Some stages have no hours left">?</span>' : ''}</td>
+      <td class="num">${hh(sum(known, (r) => forecastOf(r.t)))}h</td>
+    </tr>`;
+  }).join('');
+  const visNoLeft = visRows.filter((r) => leftOf(r.t) == null).length;
+
+  // By squad
+  const sqRows = visPlans.map((p) => {
+    const editR = canSliceSquadEdit(prod, p.sqId) && !ro;
+    return `<tr>
+      <td><span class="tag accent">${esc(sliceSqName(prod, p.sqId))}</span></td>
+      <td class="num">${p.rows.length}</td>
+      <td class="num">${hh(p.left)}h${p.noLeft ? ` <span class="cap plain">${nTasksNoLeft(p.noLeft)}</span>` : ''}</td>
+      <td class="num">${editR ? `<input class="field num-inp" type="number" min="0" step="1" data-sl-reserve="${esc(p.sqId)}" value="${hh(p.reserve)}" title="Reserve for review, fixes and joints">` : `${hh(p.reserve)}h`}</td>
+      ${p.weeks.map((w) => `<td class="num">${hh(w)}h</td>`).join('')}
+      <td>${p.date != null ? `<b>${dLabelW(p.date)}</b>` : `<span class="tag warn">${hh(p.rem)} h left · date not determined</span>`}</td>
+      <td><input type="checkbox" data-sl-accept="${esc(p.sqId)}" ${p.accepted ? 'checked' : ''} ${canSliceAccept() && !ro ? '' : 'disabled'} title="Ticked by Team Lead or Founder"></td>
+    </tr>`;
+  }).join('');
+  const otherRow = (cols) => (otherSquads.length ? `<tr><td class="muted">Other squads: ${otherSquads.length}</td>${emptyCells(cols - 1)}</tr>` : '');
+
+  // Weekly assignments
+  const asgRows = visPlans.map((p) => {
+    const edit = canSliceSquadEdit(prod, p.sqId) && !ro;
+    const ppl = squadPeople(prod, sl, p.sqId);
+    return `<tr class="group-row"><td>${esc(sliceSqName(prod, p.sqId))} · ${ppl.length}</td>${emptyCells(SLICE_WEEKS.length + 1)}</tr>` +
+      (ppl.map((n) => {
+        const arr = (sl.assign[p.sqId] && sl.assign[p.sqId][n]) || [0, 0, 0];
+        return `<tr><td>${esc(n)}</td>${SLICE_WEEKS.map((w, i) => `<td class="num">${edit ? `<input class="field num-inp" type="number" min="0" step="1" data-sl-assign="${esc(`${p.sqId}|${n}|${i}`)}" value="${hh(arr[i] || 0)}">` : `${hh(arr[i] || 0)}h`}</td>`).join('')}<td class="num"><b>${hh(sum(arr, (x) => Number(x) || 0))}h</b></td></tr>`;
+      }).join('') || `<tr><td class="muted">No people in this squad.</td>${emptyCells(SLICE_WEEKS.length + 1)}</tr>`);
+  }).join('');
+
+  // History (append-only). A squad lead does not see lines about other squads.
+  const histVis = sl.history.filter((h) => !h.sq || sliceSquadVisible(prod, h.sq));
+  const histHidden = sl.history.length - histVis.length;
+
+  const stat = (cls, cap, val, sub) => `<div class="stat-card ${cls}"><span class="cap">${cap}</span><b>${val}</b>${sub ? `<span class="cap plain">${sub}</span>` : ''}</div>`;
+  const dPromised = fc.date != null ? fc.date - sl.promised : null;
+  const dYesterday = fc.date != null && sl.yesterday != null ? fc.date - sl.yesterday : null;
+  return head + `
+    <div class="stack" style="gap:4px"><span class="cap">Slices of ${PN()}${full ? '' : ' with your squad'} (${list.length})</span>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Slice</th><th>Promised date</th><th>Deadline</th><th>Forecast</th><th>State</th></tr></thead>
+        <tbody>${listRows}</tbody>
+      </table></div>
+    </div>
+
+    <div class="box">
+      <div class="between">
+        <div class="row"><h2>${esc(sl.name)}</h2><span class="tag ${st.cls}">${esc(st.label)}</span></div>
+        <div class="row">
+          ${canSlicePromised() && !ro ? '<button class="btn sm" data-sl-open="promised">Change promised date</button>' : ''}
+          ${canSliceDeadline() && !ro ? '<button class="btn sm" data-sl-open="deadline">Change deadline</button>' : ''}
+          ${canSliceCompose() && !ro ? '<button class="btn sm" data-sl-open="compose">Edit composition</button>' : ''}
+          ${canSliceDeliver() && !ro ? '<button class="btn sm primary" data-sl-open="deliver">Mark delivered &amp; accepted by client</button>' : ''}
+        </div>
+      </div>
+      <div class="stats-row">
+        ${stat('', 'Promised date', dLabelW(sl.promised))}
+        ${stat('', 'Deadline', sl.deadline == null ? 'none' : dLabelW(sl.deadline))}
+        ${sl.delivered ? stat('accent', 'Delivered', dLabelW(sl.delivered.at), esc(sl.delivered.ref))
+          : stat(st.cls === 'ok' ? 'accent' : (st.cls === 'danger' ? 'danger' : 'warn'), 'Forecast date', fc.date != null ? dLabelW(fc.date) : 'not determined', fc.date != null ? (fc.noLeft ? nTasksNoLeft(fc.noLeft) : '') : `${hh(fc.rem)} h left · date not determined${fc.noLeft ? ` · ${nTasksNoLeft(fc.noLeft)}` : ''}`)}
+        ${stat(dPromised > 0 ? 'warn' : '', 'vs promised', dPromised == null ? '—' : signD(dPromised))}
+        ${stat('', 'since yesterday', dYesterday == null ? '—' : signD(dYesterday), sl.yesterday != null ? `yesterday: ${dLabel(sl.yesterday)}` : 'no snapshot yet')}
+        ${stat(oldest && leftStale(oldest.t) ? 'warn' : '', 'Oldest left', oldest ? dLabel(oldest.t.leftAt) : '—', oldest ? `${esc(oldest.ent.name)} · ${esc(oldest.stage)}` : '')}
+      </div>
+      ${st.label === 'Past deadline' ? `<div class="callout danger"><span><b>Problem:</b> the forecast ${dLabelW(fc.date)} is after the deadline ${dLabelW(sl.deadline)}. The slice stays a problem until it is fixed by composition, assignments or the deadline.</span></div>` : ''}
+      <div class="stack tight"><span class="cap">What moved the forecast since yesterday</span>
+        ${moves.map((m) => `<span class="cap plain">${dLabel(m.at)} · ${esc(m.text)}</span>`).join('') || '<span class="muted">No changes today.</span>'}
+      </div>
+      <span class="cap plain">Forecast is precise to the day. The platform recomputes it from hours left, lead reserve and assignments; it does not invent a date when hours are not assigned.</span>
+    </div>
+
+    <div class="stack" style="gap:4px"><span class="cap">Composition: object × stage</span>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Object</th><th>Squad</th>${stages.map((s) => `<th class="stage-hdr" data-open-tt="${esc(s)}">${esc(s)} ↗</th>`).join('')}<th class="num">Est</th><th class="num">Logged</th><th class="num">Left</th><th class="num">Forecast</th></tr></thead>
+        <tbody>${compBody || `<tr><td class="muted">No stages${full ? '' : ' of your squad'} in this slice yet.</td>${emptyCells(stages.length + 5)}</tr>`}${otherRow(stages.length + 6)}</tbody>
+        <tfoot><tr><td>Total${full ? '' : ' (your squad)'}</td>${emptyCells(stages.length + 1)}
+          <td class="num">${hh(sum(visRows, (r) => r.t.status === 'RCVD' ? 0 : (r.t.est || 0)))}h</td>
+          <td class="num">${hh(sum(visRows, (r) => r.t.logged || 0))}h</td>
+          <td class="num">${hh(sum(visRows, (r) => leftOf(r.t) ?? 0))}h${visNoLeft ? ` <span class="cap plain">${visNoLeft} without left</span>` : ''}</td>
+          <td class="num">${hh(sum(visRows, (r) => forecastOf(r.t) ?? 0))}h</td></tr></tfoot>
+      </table></div>
+    </div>
+
+    <div class="stack" style="gap:4px"><span class="cap">By squad</span>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Squad</th><th class="num">Tasks</th><th class="num">Left</th><th class="num">Lead reserve, h</th>${SLICE_WEEKS.map((w) => `<th class="num" title="${esc(w.note)}">${esc(w.label)}</th>`).join('')}<th>Squad forecast</th><th>Accepted by Team Lead</th></tr></thead>
+        <tbody>${sqRows || `<tr><td class="muted">No squads in this slice yet.</td>${emptyCells(SLICE_WEEKS.length + 5)}</tr>`}${otherRow(SLICE_WEEKS.length + 6)}</tbody>
+      </table></div>
+      <span class="cap plain">Squad left = hours left of its slice tasks + lead reserve. Assigned hours are spent week by week, evenly over working days; the squad date is the day they cover what is left. The slice forecast is the latest squad date.</span>
+    </div>
+
+    <div class="stack" style="gap:4px"><span class="cap">Weekly assignments (hours on this slice)</span>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Person</th>${SLICE_WEEKS.map((w) => `<th class="num">${esc(w.label)}<div class="cap plain">${esc(w.note)}</div></th>`).join('')}<th class="num">Total</th></tr></thead>
+        <tbody>${asgRows || `<tr><td class="muted">No squads in this slice yet.</td>${emptyCells(SLICE_WEEKS.length + 1)}</tr>`}</tbody>
+      </table></div>
+    </div>
+
+    <div class="stack" style="gap:4px"><span class="cap">History (append-only)</span>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>When</th><th>Who</th><th>What</th><th>Was → now</th><th>Reason</th></tr></thead>
+        <tbody>${histVis.slice().reverse().map((h) => `<tr><td>${dLabel(h.at)}</td><td>${esc(h.who)}</td><td><b>${esc(h.what)}</b></td><td>${h.from ? `${esc(h.from)} → ` : ''}${esc(h.to)}</td><td class="muted">${esc(h.reason)}</td></tr>`).join('')}
+          ${histHidden ? `<tr><td class="muted">Other squads: ${histHidden} entries</td><td></td><td></td><td></td><td></td></tr>` : ''}</tbody>
+      </table></div>
+    </div>`;
+}
+
+function openSliceModal(mode) {
+  const prod = CUR_PROD;
+  const sl = visibleSlices(prod).find((s) => s.id === ui.sliceId);
+  if (mode !== 'new' && !sl) return;
+  const dayOpts = (sel, withNone) => (withNone ? `<option value="" ${sel == null ? 'selected' : ''}>No deadline</option>` : '') +
+    SLICE_DAYS.map((d) => `<option value="${d}" ${sel === d ? 'selected' : ''}>${dLabelW(d)}</option>`).join('');
+  const head = (title) => `<div class="drawer-head"><div class="stack" style="gap:2px"><span class="crumbs">${PN()} / Slices${sl && mode !== 'new' ? ' / ' + esc(sl.name) : ''}</span><h3>${title}</h3></div><button class="btn sm" data-close-modal="1">✕</button></div>`;
+  const reasonF = '<div class="stack tight"><span class="cap">Reason (written to the slice history)</span><input class="field" id="sl-reason" placeholder="Why"></div>';
+  const foot = (label) => `<div class="row" style="justify-content:flex-end"><button class="btn" data-close-modal="1">Cancel</button><button class="btn primary" data-sl-save="${mode}">${label}</button></div>`;
+  let html = '';
+  if (mode === 'new') {
+    if (!canSliceNew()) return;
+    html = head('+ New slice') + `<div class="drawer-body">
+      <div class="grid2">
+        <div class="stack tight"><span class="cap">Name</span><input class="field" id="sl-name" placeholder="e.g. Harbor district pass"></div>
+        <div class="stack tight"><span class="cap">Promised date (required)</span><select class="field" id="sl-date">${dayOpts(TODAY_D + 8)}</select></div>
+        <div class="stack tight"><span class="cap">Deadline (optional)</span><select class="field" id="sl-deadline">${dayOpts(null, true)}</select></div>
+      </div>${reasonF}
+      <span class="cap plain">The promised date cannot be later than the deadline. Add stages with Edit composition after the slice is created.</span>${foot('Create slice')}</div>`;
+  } else if (mode === 'promised') {
+    if (!canSlicePromised()) return;
+    html = head('Change promised date') + `<div class="drawer-body">
+      <div class="stack tight"><span class="cap">Promised date (now ${dLabelW(sl.promised)})</span><select class="field" id="sl-date">${dayOpts(sl.promised)}</select></div>${reasonF}
+      <span class="cap plain">${sl.deadline == null ? 'No deadline is set.' : `It cannot be later than the deadline ${dLabelW(sl.deadline)}.`}</span>${foot('Save')}</div>`;
+  } else if (mode === 'deadline') {
+    if (!canSliceDeadline()) return;
+    html = head('Change deadline') + `<div class="drawer-body">
+      <div class="stack tight"><span class="cap">Deadline (now ${sl.deadline == null ? 'none' : dLabelW(sl.deadline)})</span><select class="field" id="sl-date">${dayOpts(sl.deadline, true)}</select></div>${reasonF}
+      <span class="cap plain">Only PM and Founder change or remove the deadline. You will be asked to confirm.</span>${foot('Next')}</div>`;
+  } else if (mode === 'deadline-confirm') {
+    const p = ui.slPending;
+    if (!canSliceDeadline() || !p) return;
+    const nd = p.d === '' || p.d == null ? null : Number(p.d);
+    html = head('Confirm the deadline change') + `<div class="drawer-body">
+      <div class="callout warn"><span>Deadline <b>${sl.deadline == null ? 'none' : dLabelW(sl.deadline)}</b> → <b>${nd == null ? 'none' : dLabelW(nd)}</b>. Reason: ${esc(p.reason)}</span>
+        <span>The deadline is the latest date the client accepts. The change is written to the slice history and cannot be removed from it.</span></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" data-sl-open="deadline">Back</button><button class="btn warn" data-sl-save="deadline-confirm">Confirm deadline change</button></div></div>`;
+  } else if (mode === 'compose') {
+    if (!canSliceCompose()) return;
+    const ents = [...visibleAsmsIn(prod).map((e) => ({ kind: 'assembly', e })), ...visibleAssetsIn(prod).map((e) => ({ kind: 'asset', e }))];
+    const inSl = (kind, id, stage) => sl.items.some((i) => i.kind === kind && i.id === id && i.stage === stage);
+    html = head('Edit composition') + `<div class="drawer-body">
+      <span class="cap plain">${curRole().fullProject ? 'All objects of the game.' : 'Only objects of your squad. Stages of other squads stay as they are.'} Tick the stages that belong to the slice.</span>
+      <div class="stack" style="max-height:46vh;overflow:auto;gap:4px">${ents.map(({ kind, e }) => `<div class="bd-item">
+        <div class="stack" style="gap:2px"><b>${esc(e.name)}</b><span class="cap plain">${kind === 'assembly' ? 'Assembly' : esc(e.assetType)} · ${esc(sliceSqName(prod, e.squadId))}</span></div>
+        <div class="row" style="gap:8px">${Object.entries(e.tasks).map(([s, t]) => `<label class="row" style="gap:3px"><input type="checkbox" data-slc="${esc(`${kind}|${e.id}|${s}`)}" ${inSl(kind, e.id, s) ? 'checked' : ''}>${esc(shortOf(s))} <span class="st-pill st-${t.status}">${t.status}</span></label>`).join('')}</div>
+      </div>`).join('') || '<span class="muted">No objects in your scope.</span>'}</div>${reasonF}${foot('Save composition')}</div>`;
+  } else if (mode === 'deliver') {
+    if (!canSliceDeliver()) return;
+    html = head('Mark delivered &amp; accepted by client') + `<div class="drawer-body">
+      <div class="stack tight"><span class="cap">Written client acceptance (short reference)</span><input class="field" id="sl-ref" placeholder="e.g. client email of Dec 10, thread #ashen-harbor"></div>
+      <span class="cap plain">A slice is done when it is handed over and accepted by the client in writing. The date counts by the handover day: ${dLabelW(TODAY_D)}.</span>${foot('Mark delivered')}</div>`;
+  }
+  if (html) openModal(html);
+}
+function submitSliceModal(mode) {
+  const prod = CUR_PROD;
+  const sl = visibleSlices(prod).find((s) => s.id === ui.sliceId);
+  const v = (id) => document.getElementById(id)?.value ?? '';
+  let err = '';
+  let done = '';
+  if (mode === 'new') { err = createSlice(prod, { name: v('sl-name'), promised: v('sl-date'), deadline: v('sl-deadline'), reason: v('sl-reason') }); done = 'Slice created. Add stages with Edit composition'; }
+  else if (!sl) return;
+  else if (mode === 'promised') { err = changePromised(prod, sl, v('sl-date'), v('sl-reason')); done = `Promised date: ${dLabelW(sl.promised)}`; }
+  else if (mode === 'deadline') {
+    if (!canSliceDeadline()) return;
+    err = checkDeadline(sl, v('sl-date'), v('sl-reason'));
+    if (!err) { ui.slPending = { d: v('sl-date'), reason: v('sl-reason').trim() }; openSliceModal('deadline-confirm'); return; }
+  } else if (mode === 'deadline-confirm') {
+    if (!ui.slPending) return;
+    err = changeDeadline(prod, sl, ui.slPending.d, ui.slPending.reason);
+    if (!err) { ui.slPending = null; done = `Deadline: ${sl.deadline == null ? 'none' : dLabelW(sl.deadline)}`; }
+  } else if (mode === 'compose') {
+    const keys = [...document.querySelectorAll('[data-slc]')].filter((c) => c.checked).map((c) => c.dataset.slc);
+    err = editComposition(prod, sl, keys, v('sl-reason')); done = 'Composition saved';
+  } else if (mode === 'deliver') { err = markSliceDelivered(prod, sl, v('sl-ref')); done = 'Slice delivered and accepted by the client'; }
+  if (err) { toast(err, true); return; }
+  closeModal();
+  toast(done || 'Saved');
+  rerenderAll();
 }
 
 // ==================== 9a. GAME SCREENS: BREAKDOWN ====================
@@ -3567,7 +4296,7 @@ document.addEventListener('click', (e) => {
   const tq = e.target.closest('[data-topq]');
   if (tq) {
     const k = tq.dataset.topq;
-    if (k === 'noest') { ui.fSearch = ''; ui.fScope = ui.fScope === 'noest' ? 'all' : 'noest'; }
+    if (k === 'noest' || k === 'out') { ui.fSearch = ''; ui.fScope = ui.fScope === k ? 'all' : k; }
     else { const q = `status:${k.toUpperCase()}`; ui.fScope = 'all'; ui.fSearch = ui.fSearch === q ? '' : q; }
     go('assets'); return;
   }
@@ -3645,8 +4374,9 @@ document.addEventListener('click', (e) => {
     const c = drawerCtx();
     const h = Number(document.getElementById('dr-log-hours').value);
     if (!c || !(h > 0)) { toast('Enter hours', true); return; }
-    logTime(c, h);
-    toast(`Logged ${h}h (billable) · ${c.ent.name} · ${c.stage}`);
+    const leftInp = document.getElementById('dr-log-left');
+    logTimeWithLeft(c, h, leftInp ? leftInp.value : undefined);
+    toast(`Logged ${h}h (billable) · ${c.ent.name} · ${c.stage}${leftInp ? (leftInp.value === '' ? ' · left not updated (stale)' : ` · left ${hh(c.t.left)}h`) : ''}`);
     rerenderAll(); return;
   }
   if (e.target.id === 'dr-save-gate') {
@@ -3663,18 +4393,36 @@ document.addEventListener('click', (e) => {
     toast(`Estimates saved: Est ${est}h vs Rough Bid ${c.ent.roughBid || 0}h${est > (c.ent.roughBid || 0) ? ', above Rough Bid' : ''}`, est > (c.ent.roughBid || 0));
     rerenderAll(); return;
   }
-  if (e.target.id === 'dr-sim-disc' || e.target.id === 'dr-sim-mop') {
+  if (e.target.id === 'dr-sim-disc' || e.target.id === 'dr-sim-mop' || e.target.id === 'dr-sim-show') {
     const c = drawerCtx();
-    if (!c || !canEditTask(c.ent, c.t)) return;
-    const isD = e.target.id === 'dr-sim-disc';
-    const nextV = REVISIONS.filter((rv) => rv.entityKind === c.kind && rv.entityId === c.ent.id).length + 1;
-    REVISIONS.push({ id: 'rev-' + Date.now(), entityKind: c.kind, entityId: c.ent.id, stage: c.stage, v: nextV, isThumb: false, source: isD ? 'discord' : 'mop_web', s3: `s3://mop2/${CUR_PROD.s3}/${c.ent.id}_v${nextV}.webp`, by: curRole().name, at: nowStamp(), note: isD ? 'Discord /wfa → saved to MOP2' : 'Uploaded to MOP2 → posted to the thread' });
-    logEvent(`Preview v${nextV}: ${c.ent.name} · ${c.stage} (${isD ? 'Discord /wfa' : 'MOP2 upload'})`, 'preview', c.ent.squadId);
-    if (isD && c.t.status !== 'WFA') {
-      const allowed = (curRole().isArtist || curRole().isVendor) ? STATUSES.find((s) => s.code === 'WFA')?.is_artist_allowed : true;
-      if (allowed) setTaskStatus(c, 'WFA');
-    }
-    toast(isD ? `Discord /wfa → revision v${nextV}` : `v${nextV} uploaded and posted to ${c.ent.thread}`);
+    const mode = e.target.id === 'dr-sim-disc' ? 'wfa' : (e.target.id === 'dr-sim-show' ? 'show' : 'mop');
+    const rv = recordPreview(c, mode);
+    if (!rv) return;
+    const pr = rv.promise ? ` · promise ${rv.promise.result}` : '';
+    toast(mode === 'wfa' ? `Discord /wfa → revision v${rv.v}${pr}` : (mode === 'show' ? `Discord /show → progress show v${rv.v} at ${hh(rv.shownAt)}h, status stays ${c.t.status}${pr}` : `v${rv.v} uploaded and posted to ${c.ent.thread}${pr}`));
+    rerenderAll(); return;
+  }
+  // v6+: hours left, uncertainty, show promise
+  if (e.target.id === 'dr-upd-left') {
+    const c = drawerCtx();
+    const v = document.getElementById('dr-left-now')?.value;
+    if (!setLeft(c, v)) { toast('Enter hours left (0 or more)', true); return; }
+    toast(`Left updated: ${hh(c.t.left)}h · ${c.ent.name} · ${c.stage}`);
+    rerenderAll(); return;
+  }
+  if (e.target.id === 'dr-save-unc') {
+    const c = drawerCtx();
+    const ans = {};
+    document.querySelectorAll('[data-unc]').forEach((s) => { ans[s.dataset.unc] = s.value !== 'no'; });
+    if (!setUncertainty(c, ans)) return;
+    toast(`Uncertainty: ${cxLine(c.t)}`);
+    rerenderAll(); return;
+  }
+  if (e.target.id === 'dr-show-set') {
+    const c = drawerCtx();
+    const err = setShowPromise(c, document.getElementById('dr-show-n')?.value, document.getElementById('dr-show-what')?.value);
+    if (err) { toast(err, true); return; }
+    toast(`Show promised by ${hh(c.t.showPromise.at)}h logged: ${c.t.showPromise.target}`);
     rerenderAll(); return;
   }
   const setTh = e.target.closest('[data-set-thumb]');
@@ -3688,6 +4436,14 @@ document.addEventListener('click', (e) => {
   if (promSh) { promoteToShared(promSh.dataset.promoteShared); return; }
   const bdA = e.target.closest('[data-bd-asm]');
   if (bdA && !e.target.closest('[data-open-assembly]')) { ui.bdAsmId = bdA.dataset.bdAsm; renderMain(); return; }
+
+  // v6+: Slices
+  const slPick = e.target.closest('[data-sl-pick]');
+  if (slPick) { ui.sliceId = slPick.dataset.slPick; renderMain(); return; }
+  const slOpen = e.target.closest('[data-sl-open]');
+  if (slOpen) { openSliceModal(slOpen.dataset.slOpen); return; }
+  const slSave = e.target.closest('[data-sl-save]');
+  if (slSave) { submitSliceModal(slSave.dataset.slSave); return; }
 
   // Scope & Bids actions
   if (e.target.id === 'btn-new-pkg') {
@@ -4084,7 +4840,7 @@ function createProduction() {
   const stEnabled = Object.fromEntries(STATUSES.map((s) => [s.code, tpl.statuses.includes(s.code) || s.is_default]));
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || id;
   PRODUCTIONS.push({ id, name, clientId: document.getElementById('np-client').value, status: 'Pre-production', archived: false, forum: '#' + slug, s3: slug.slice(0, 6), syncPct: Number(STUDIO_SETTINGS.defaultSyncPct) || 10, template: tpl.name, started: 'Dec 2026',
-    data: { zones: [], teamGraph: { squads: [], cards, edges }, assemblies: [], assets: [], scopePackages: [], revisions: [], syncLogs: [], savedFilters: [], playlists: [], ttEnabled, stEnabled, assetTypes: [...tpl.assetTypes] } });
+    data: { zones: [], teamGraph: { squads: [], cards, edges }, assemblies: [], assets: [], scopePackages: [], revisions: [], syncLogs: [], savedFilters: [], playlists: [], ttEnabled, stEnabled, assetTypes: [...tpl.assetTypes], slices: [] } });
   logEvent(`Game ${name} created from template "${tpl.name}"`, 'game', null, id);
   loadProduction(id);
   toast(`Game "${name}" created empty. Fill it via Add Asset, Import or Scope & Bids`);
@@ -4098,6 +4854,17 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'sel-f-scope') { ui.fScope = e.target.value; renderMain(); return; }
   if (e.target.id === 'sel-f-group') { ui.fGroup = e.target.value; renderMain(); return; }
   if (e.target.id === 'sel-f-type') { ui.fType = e.target.value; renderMain(); return; }
+  if (e.target.id === 'sel-f-slice') { ui.fSlice = e.target.value; renderMain(); return; }
+  if (e.target.dataset.slReserve !== undefined || e.target.dataset.slAccept !== undefined || e.target.dataset.slAssign !== undefined) {
+    const sl = visibleSlices(CUR_PROD).find((s) => s.id === ui.sliceId);
+    if (!sl) return;
+    let ok = false;
+    if (e.target.dataset.slReserve !== undefined) ok = setSliceReserve(CUR_PROD, sl, sqArg(e.target.dataset.slReserve), e.target.value);
+    else if (e.target.dataset.slAccept !== undefined) ok = setSliceAccepted(CUR_PROD, sl, sqArg(e.target.dataset.slAccept), e.target.checked);
+    else { const [sq, person, wi] = e.target.dataset.slAssign.split('|'); ok = setSliceAssign(CUR_PROD, sl, sqArg(sq), person, Number(wi), e.target.value); }
+    if (ok) toast(`Slice "${sl.name}": forecast ${fcText(sliceForecast(CUR_PROD, sl).date, sliceForecast(CUR_PROD, sl).rem)}`);
+    renderMain(); return;
+  }
   if (e.target.id === 'sel-asm-group') { ui.asmGroup = e.target.value; renderMain(); return; }
   if (e.target.id === 'sel-checks-tt') { ui.checksTT = e.target.value; ui.checksSelKey = null; renderMain(); return; }
   if (e.target.id === 'sel-checks-dept') { ui.checksDept = e.target.value; ui.checksSelKey = null; renderMain(); return; }
@@ -4283,6 +5050,13 @@ document.addEventListener('input', (e) => {
     if (id === 'inp-search' || id === 'inp-asm-search') renderShell();
     const el = document.getElementById(id);
     if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    return;
+  }
+  // v6+: "Left after this entry" follows the hours field until the person edits it.
+  if (e.target.id === 'dr-log-left') { e.target.dataset.touched = '1'; return; }
+  if (e.target.id === 'dr-log-hours') {
+    const li = document.getElementById('dr-log-left');
+    if (li && li.dataset.touched !== '1' && li.dataset.base !== '') li.value = hh(Math.max(0, Number(li.dataset.base) - (Number(e.target.value) || 0)));
     return;
   }
   if (e.target.classList.contains('gate-est')) {
